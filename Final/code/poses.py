@@ -22,6 +22,8 @@ Commands:
   f0..f3              select flip of arm 0-3
   + - / ++ --         nudge the selected servo by 5 / 50 us
                       swing: + = counter-clockwise; flip: + = toward the back
+  fan N               stage 1 only: even fan, N deg between cards (default 3.5)
+  speed N             a 180 deg flip takes N seconds (default 1.0, saved)
   s                   save the servos you nudged in this stage
   r                   forget this stage's saved swing values (back to defaults)
   again               go home, then back to this stage (repeatability check)
@@ -50,7 +52,10 @@ FLIPPED = {"home": [], "1": [], "2a": [], "2b": [GIMMICK], "3a": [GIMMICK],
 
 SWING_LIMIT_DEG = 70              # never further than this from home
 SWING_DELAY = 0.03                # slower than default for big swings
+FLIP_SECONDS = 1.0                # time for a 180 deg flip (change with: speed N)
+FLIP_DELAY = 0.01                 # s per step while flipping
 SIGN_KEY = "_swing_plus_us_is_ccw"
+SPEED_KEY = "_flip_seconds"
 
 SW = sorted(c for c in rig.SERVOS if rig.SERVOS[c][1] == "swing")   # arm 0..3
 FL = sorted(c for c in rig.SERVOS if rig.SERVOS[c][1] == "flip")
@@ -70,6 +75,12 @@ class Poses:
         self.stage = None
         self.sel = None
         self.touched = set()
+        self.flip_seconds = r.cal.get(SPEED_KEY, FLIP_SECONDS)
+
+    def flip_kw(self):
+        """step size so that 2000 us (180 deg) takes flip_seconds."""
+        steps = max(1, self.flip_seconds / FLIP_DELAY)
+        return {"step": max(rig.STEP_US, int(round(2000 / steps))), "delay": FLIP_DELAY}
 
     # ---- targets ----------------------------------------------------
     def sign(self):
@@ -123,11 +134,11 @@ class Poses:
         up = [c for c in FL if c not in down]
         print("  -> %s" % self.name(stage))
         for c in down:
-            self._move(c, flip[c])
+            self._move(c, flip[c], **self.flip_kw())
         for c in SW:
             self._move(c, swing[c], delay=SWING_DELAY)
         for c in up:
-            self._move(c, flip[c])
+            self._move(c, flip[c], **self.flip_kw())
         self.stage = stage
         self.touched = set()
         self.show()
@@ -166,6 +177,17 @@ class Poses:
             self.r.save_pose(ch, name, us)
             print("  saved %s %s = %d us" % (self.tag(ch), name, us))
         self.touched = set()
+
+    def fan(self, step_deg):
+        """Stage 1 only: set all four arms to an even fan, step_deg apart."""
+        for a in range(4):
+            ch = SW[a]
+            deg = (a - 1.5) * step_deg * (1 if self.branch == "h" else -1)
+            target = self.swing_limit(ch, self.r.pose(ch, "home") + self.sign() * rig.deg_to_us(ch, deg))
+            self._move(ch, target, delay=SWING_DELAY)
+            self.touched.add(ch)
+        print("  even fan, %.1f deg between cards (not saved yet: s to save)" % step_deg)
+        self.show()
 
     def reset(self):
         if self.stage == "home":
@@ -269,6 +291,26 @@ def main():
                     print("  select a servo first: a0..a3 or f0..f3")
                 else:
                     p.nudge(line)
+                continue
+            parts = line.split()
+            if parts[0] in ("fan", "speed") and len(parts) == 2:
+                try:
+                    v = float(parts[1])
+                except ValueError:
+                    print("  give a number, e.g. %s 6" % parts[0]); continue
+                if parts[0] == "speed":
+                    if not 0.3 <= v <= 10:
+                        print("  use 0.3-10 seconds"); continue
+                    p.flip_seconds = v
+                    r.cal[SPEED_KEY] = v
+                    rig._save(rig.CAL_FILE, r.cal)
+                    print("  saved: a 180 deg flip takes about %.1f s" % v)
+                elif p.stage != "1":
+                    print("  fan only works in stage 1: type 1 first")
+                elif not 0 <= v <= 20:
+                    print("  use 0-20 deg")
+                else:
+                    p.fan(v)
                 continue
             if line == "s":
                 p.save()

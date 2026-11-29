@@ -2,31 +2,31 @@
 """
 Interactive test for the 4 small flip servos (MG90S) only.
 
-Plug them into pHAT channels 4, 5, 6, 7. Then type a number and press Enter:
+Uses the flip channels in rig.SERVOS (servo 1 = arm 0 ... servo 4 = arm 3).
+Plug them in, then type a number and press Enter:
 
   1 / 2 / 3 / 4   that servo wiggles (+20 deg and back) - see which one moves
   1s .. 4s        that servo does a slow ~180 deg sweep and comes back
   a               wiggle all four, in order 1 -> 4
-  h               all four to home (550 us), one at a time, then release
+  h               all four to home, one at a time, then release
   u 3 1200        servo 3 to 1200 us (500-2500), then stays there
   o               release all (servos go limp)
   q               quit
 
 Only one servo moves at a time. After each action the servo is released.
-Change FIRST_CH if you plug them somewhere else (e.g. 5 -> channels 5-8).
 """
 
 import sys
 import time
 import rig
 
-FIRST_CH = 4                 # servo 1 = channel 4, ..., servo 4 = channel 7
+FLIPS = sorted(c for c in rig.SERVOS if rig.SERVOS[c][1] == "flip")   # servo 1..4
 WIGGLE_DEG = 20
 SWEEP_DEG = 180
 
 
 def ch_of(n):
-    return FIRST_CH + n - 1
+    return FLIPS[n - 1]
 
 
 def wiggle(r, n):
@@ -59,12 +59,10 @@ def sweep(r, n):
 
 
 def main():
-    if not 0 <= FIRST_CH <= 12:
-        sys.exit("FIRST_CH must be 0-12")
-    for i in range(4):   # these channels are MG90S in this test
-        rig.SERVOS[FIRST_CH + i] = ("flip servo %d" % (i + 1), "flip")
+    if len(FLIPS) != 4:
+        sys.exit("rig.SERVOS must have 4 flip channels")
     r = rig.Rig()
-    print(__doc__.split("Plug them")[1].split("Only one")[0])
+    print(__doc__.split("Plug them in, then")[1].split("Only one")[0])
     try:
         while True:
             line = input("flip> ").strip().lower()

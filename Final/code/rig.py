@@ -23,15 +23,16 @@ CAL_FILE = os.path.join(HERE, "calibration.json")   # saved poses (commit this)
 STATE_FILE = os.path.join(HERE, ".last_pulse.json")  # last pulse sent (scratch)
 
 # channel -> (label, kind). Arm 0 = front card (tallest column), arm 2 = gimmick.
+# Every other pair of headers is left empty so the plugs fit side by side.
 SERVOS = {
     0: ("S0 swing, arm 0 (front)", "swing"),
     1: ("S1 swing, arm 1", "swing"),
-    2: ("S2 swing, arm 2 (gimmick)", "swing"),
-    3: ("S3 swing, arm 3 (back)", "swing"),
-    4: ("F0 flip,  arm 0 (front)", "flip"),
-    5: ("F1 flip,  arm 1", "flip"),
-    6: ("F2 flip,  arm 2 (gimmick)", "flip"),
-    7: ("F3 flip,  arm 3 (back)", "flip"),
+    3: ("S2 swing, arm 2 (gimmick)", "swing"),
+    4: ("S3 swing, arm 3 (back)", "swing"),
+    6: ("F0 flip,  arm 0 (front)", "flip"),
+    7: ("F1 flip,  arm 1", "flip"),
+    9: ("F2 flip,  arm 2 (gimmick)", "flip"),
+    10: ("F3 flip,  arm 3 (back)", "flip"),
 }
 
 KINDS = {
@@ -96,7 +97,7 @@ def parse_channels(args):
             out.append(int(a))
     for c in out:
         if c not in SERVOS:
-            sys.exit("unknown channel %d (use 0-7)" % c)
+            sys.exit("unknown channel %d (used: %s)" % (c, " ".join(map(str, sorted(SERVOS)))))
     return out
 
 

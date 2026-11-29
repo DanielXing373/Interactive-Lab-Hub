@@ -6,7 +6,7 @@ into calibration.json.
   python calibrate.py
 
 Commands (type, then Enter):
-  ch N        select channel N (0-7); moves it to its current home
+  ch N        select channel N (see rig.SERVOS); moves it to its current home
   + / -       nudge 1 step  (5 us; swing ~0.7 deg, flip ~0.45 deg)
   ++ / --     nudge 10 steps (50 us)
   u N         go to N us
@@ -56,7 +56,7 @@ def main():
                     r.release(ch)
                 ch = int(arg)
                 if ch not in rig.SERVOS:
-                    print("  use 0-7"); ch = None; continue
+                    print("  use one of: %s" % " ".join(map(str, sorted(rig.SERVOS)))); ch = None; continue
                 r.go(ch, "home", quiet=True)
                 show(r, ch)
                 continue

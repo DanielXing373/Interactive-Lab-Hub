@@ -12,18 +12,21 @@
 | `home.py` | 所有舵机逐个回到 home 并保持，按 Enter 松开。装舵盘、复位时用 |
 | `selftest.py` | 逐个小幅摆动，你回答 y/n，最后打印汇总 |
 | `calibrate.py` | 交互微调，存姿态到 `calibration.json` |
-| `flip_test.py` | **先做这个**：只测 4 个小 motor（插在通道 4–7）。输入 1–4 看哪个在动，`1s` 转半圈，`u 3 1200` 指定脉宽 |
+| `flip_test.py` | 只测 4 个小 motor。输入 1–4 看哪个在动，`1s` 转半圈，`u 3 1200` 指定脉宽 |
+| `poses.py` | 按表演阶段（叠放 → 揭示 1 → 2a/2b → 3a/3b，红桃/方块两个分支）逐个摆好，8 个舵机同时保持，在原地微调并保存 |
 
 所有脚本都是**一次只动一个舵机**、小步慢走（同 Lab 4 的做法）。pHAT 的 USB-C 有保险丝（2.5 A 持续 / 5 A 断开），一次只动一个也是为了不超过它。
 
 ## 通道表
 
-| 通道 | 舵机 | 通道 | 舵机 |
+每两组之间空一个通道，插头才不挤（通道表在 `rig.py` 的 `SERVOS`）。
+
+| 臂 | 槽 | 大 motor | 小 motor |
 |---|---|---|---|
-| 0 | 大 motor，臂 0（最前，立柱 45） | 4 | 小 motor，臂 0 |
-| 1 | 大 motor，臂 1 | 5 | 小 motor，臂 1 |
-| 2 | 大 motor，臂 2（结局牌） | 6 | 小 motor，臂 2 |
-| 3 | 大 motor，臂 3（最后） | 7 | 小 motor，臂 3 |
+| 臂 0（最前，立柱 45） | 最高 | 0 | 6 |
+| 臂 1（立柱 30） | 第二高 | 1 | 7 |
+| 臂 2（结局牌，立柱 15） | 第三高 | 3 | 9 |
+| 臂 3（最后，立柱 0） | 最低 | 4 | 10 |
 
 ## 1. 接线（全部断电时做）
 
@@ -50,7 +53,7 @@
 
 ```bash
 cd ~/Interactive-Lab-Hub && git pull
-source "Lab 4/.venv/bin/activate"     # 用 Lab 4 的虚拟环境（换成你实际的路径）
+source /home/pi/venv/bin/activate     # 装了 adafruit-blinka 和 adafruit-circuitpython-pca9685
 i2cdetect -y 1                        # 应该看到 40（和 70）
 cd Final/code
 RIG_DRY=1 python home.py --no-hold    # 空跑：不碰硬件，只看脚本能不能运行
