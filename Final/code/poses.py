@@ -24,6 +24,8 @@ Commands:
                       swing: + = counter-clockwise; flip: + = toward the back
   fan N               stage 1 only: even fan, N deg between cards (default 3.5)
   speed N             a 180 deg flip takes N seconds (default 1.0, saved)
+  link                flips together / one at a time (toggle, starts: together)
+  oneway              swing one-way approach on / off (toggle, starts: on)
   s                   save the servos you nudged in this stage
   r                   forget this stage's saved swing values (back to defaults)
   again               go home, then back to this stage (repeatability check)
@@ -32,6 +34,7 @@ Commands:
   q                   quit (all servos go limp)
 """
 
+import time
 import rig
 
 GIMMICK = 2                       # arm 2 = 3rd card from the front
@@ -54,6 +57,10 @@ SWING_LIMIT_DEG = 70              # never further than this from home
 SWING_DELAY = 0.03                # slower than default for big swings
 FLIP_SECONDS = 1.0                # time for a 180 deg flip (change with: speed N)
 FLIP_DELAY = 0.01                 # s per step while flipping
+# One-way approach for swings: every swing move ends going UP in us (from the
+# lower side). If it has to come down, it goes OVERSHOOT_US further first, then
+# back up. Takes out gear backlash, so a pose lands the same way every time.
+OVERSHOOT_US = 25                 # 5 PCA9685 ticks, about 3.4 deg
 SIGN_KEY = "_swing_plus_us_is_ccw"
 SPEED_KEY = "_flip_seconds"
 
@@ -76,6 +83,8 @@ class Poses:
         self.sel = None
         self.touched = set()
         self.flip_seconds = r.cal.get(SPEED_KEY, FLIP_SECONDS)
+        self.link = True              # flips move together
+        self.one_way = True           # swings use the one-way approach
 
     def flip_kw(self):
         """step size so that 2000 us (180 deg) takes flip_seconds."""
@@ -123,7 +132,46 @@ class Poses:
         r = self.r
         if ch not in r.live and ch in r.pos:
             r.write(ch, r.pos[ch])          # start holding where it was left
+        if ch in SW and self.one_way:
+            cur = r.pos.get(ch)
+            if cur is None or cur > target:
+                r.move(ch, target - OVERSHOOT_US, quiet=True, **kw)
         r.move(ch, target, quiet=True, **kw)
+
+    def _move_together(self, targets):
+        """Flip servos only: all start and arrive together, at flip speed."""
+        r = self.r
+        targets = {c: r.clamp(c, t) for c, t in targets.items()}
+        start = {}
+        for c, t in targets.items():
+            if c in r.pos:
+                start[c] = r.pos[c]
+                if c not in r.live:
+                    r.write(c, r.pos[c])
+            else:
+                r.write(c, t)               # unknown position: jump
+        moving = {c: t for c, t in targets.items() if c in start and start[c] != t}
+        if not moving:
+            r._save_state()
+            return
+        span = max(abs(t - start[c]) for c, t in moving.items())
+        n = max(1, int(round(self.flip_seconds * span / 2000 / FLIP_DELAY)))
+        for k in range(1, n + 1):
+            for c, t in moving.items():
+                r.write(c, start[c] + (t - start[c]) * k / n)
+            if not r.dry:
+                time.sleep(FLIP_DELAY)
+        r._save_state()
+
+    def _flips(self, chans, flip):
+        if not chans:
+            return
+        if self.link and len(chans) > 1:
+            print("  flipping together: %s" % " ".join(self.tag(c) for c in chans))
+            self._move_together({c: flip[c] for c in chans})
+        else:
+            for c in chans:
+                self._move(c, flip[c], **self.flip_kw())
 
     def goto(self, stage):
         swing = {SW[a]: self.swing_target(a, stage) for a in range(4)}
@@ -133,12 +181,12 @@ class Poses:
         down = [c for c in FL if pos.get(c) is None or flip[c] < pos[c]]
         up = [c for c in FL if c not in down]
         print("  -> %s" % self.name(stage))
-        for c in down:
-            self._move(c, flip[c], **self.flip_kw())
+        down = [c for c in down if pos.get(c) != flip[c] or c not in self.r.live]
+        up = [c for c in up if pos.get(c) != flip[c] or c not in self.r.live]
+        self._flips(down, flip)
         for c in SW:
             self._move(c, swing[c], delay=SWING_DELAY)
-        for c in up:
-            self._move(c, flip[c], **self.flip_kw())
+        self._flips(up, flip)
         self.stage = stage
         self.touched = set()
         self.show()
@@ -311,6 +359,14 @@ def main():
                     print("  use 0-20 deg")
                 else:
                     p.fan(v)
+                continue
+            if line == "link":
+                p.link = not p.link
+                print("  flips: %s" % ("together" if p.link else "one at a time"))
+                continue
+            if line == "oneway":
+                p.one_way = not p.one_way
+                print("  swing one-way approach: %s" % ("on" if p.one_way else "off"))
                 continue
             if line == "s":
                 p.save()
