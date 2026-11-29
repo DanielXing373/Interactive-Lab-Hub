@@ -1,0 +1,301 @@
+#!/usr/bin/env python3
+"""
+Pose tester: step through the show poses of one branch with ALL servos
+holding, and fine-tune any servo in place. Saves into calibration.json.
+
+  python poses.py
+
+Stages (branch h = hearts = counter-clockwise, d = diamonds = clockwise,
+both as seen by the audience facing the cards):
+  home  stack: every arm and card at home
+  1     reveal 1: small fan, the gimmick corner peeks out
+  2a    gimmick card swings out (the others stay as in 1)
+  2b    gimmick card flips
+  3a    the 3 blanks spread
+  3b    the 3 blanks flip
+
+Commands:
+  h / d               switch branch (goes to home first)
+  home 1 2a 2b 3a 3b  go to that stage of the current branch
+  n / p               next / previous stage
+  a0..a3              select swing of arm 0-3 (0 = front card)
+  f0..f3              select flip of arm 0-3
+  + - / ++ --         nudge the selected servo by 5 / 50 us
+                      swing: + = counter-clockwise; flip: + = toward the back
+  s                   save the servos you nudged in this stage
+  r                   forget this stage's saved swing values (back to defaults)
+  again               go home, then back to this stage (repeatability check)
+  show                print all positions
+  dir                 redo the direction check
+  q                   quit (all servos go limp)
+"""
+
+import rig
+
+GIMMICK = 2                       # arm 2 = 3rd card from the front
+STAGES = ["home", "1", "2a", "2b", "3a", "3b"]
+
+# Hearts defaults: degrees from home, + = counter-clockwise seen by the audience.
+# Diamonds use the same numbers mirrored. A string means "same as that stage".
+SWING = {
+    "1":  [-5.25, -1.75, 1.75, 5.25],
+    "2a": ["1", "1", 40, "1"],
+    "2b": ["2a", "2a", "2a", "2a"],
+    "3a": [-44, -16, "2b", 12],
+    "3b": ["3a", "3a", "3a", "3a"],
+}
+# Which arms have their card flipped to the back in each stage.
+FLIPPED = {"home": [], "1": [], "2a": [], "2b": [GIMMICK], "3a": [GIMMICK],
+           "3b": [0, 1, 2, 3]}
+
+SWING_LIMIT_DEG = 70              # never further than this from home
+SWING_DELAY = 0.03                # slower than default for big swings
+SIGN_KEY = "_swing_plus_us_is_ccw"
+
+SW = sorted(c for c in rig.SERVOS if rig.SERVOS[c][1] == "swing")   # arm 0..3
+FL = sorted(c for c in rig.SERVOS if rig.SERVOS[c][1] == "flip")
+
+
+def yes(msg):
+    while True:
+        a = input(msg).strip().lower()
+        if a in ("y", "n"):
+            return a == "y"
+
+
+class Poses:
+    def __init__(self, r):
+        self.r = r
+        self.branch = "h"
+        self.stage = None
+        self.sel = None
+        self.touched = set()
+
+    # ---- targets ----------------------------------------------------
+    def sign(self):
+        return 1 if self.r.cal.get(SIGN_KEY, True) else -1
+
+    def key(self, stage):
+        return "home" if stage == "home" else self.branch + stage
+
+    def swing_limit(self, ch, us):
+        home = self.r.pose(ch, "home")
+        lim = rig.deg_to_us(ch, SWING_LIMIT_DEG)
+        return int(round(max(home - lim, min(home + lim, us))))
+
+    def swing_target(self, arm, stage):
+        ch = SW[arm]
+        home = self.r.pose(ch, "home")
+        if stage == "home":
+            return home
+        saved = self.r.cal.get(str(ch), {}).get(self.key(stage))
+        if saved is not None:
+            return saved
+        spec = SWING[stage][arm]
+        if isinstance(spec, str):
+            return self.swing_target(arm, spec)
+        deg = spec if self.branch == "h" else -spec
+        return self.swing_limit(ch, home + self.sign() * rig.deg_to_us(ch, deg))
+
+    def flip_back(self, ch):
+        v = self.r.pose(ch, "back")
+        if v is None:
+            v = self.r.clamp(ch, self.r.pose(ch, "home") + rig.deg_to_us(ch, 180))
+        return v
+
+    def flip_target(self, arm, stage):
+        ch = FL[arm]
+        return self.flip_back(ch) if arm in FLIPPED[stage] else self.r.pose(ch, "home")
+
+    # ---- moving -----------------------------------------------------
+    def _move(self, ch, target, **kw):
+        r = self.r
+        if ch not in r.live and ch in r.pos:
+            r.write(ch, r.pos[ch])          # start holding where it was left
+        r.move(ch, target, quiet=True, **kw)
+
+    def goto(self, stage):
+        swing = {SW[a]: self.swing_target(a, stage) for a in range(4)}
+        flip = {FL[a]: self.flip_target(a, stage) for a in range(4)}
+        pos = self.r.pos
+        # un-flip first, then swing, then flip: cards only turn where they are
+        down = [c for c in FL if pos.get(c) is None or flip[c] < pos[c]]
+        up = [c for c in FL if c not in down]
+        print("  -> %s" % self.name(stage))
+        for c in down:
+            self._move(c, flip[c])
+        for c in SW:
+            self._move(c, swing[c], delay=SWING_DELAY)
+        for c in up:
+            self._move(c, flip[c])
+        self.stage = stage
+        self.touched = set()
+        self.show()
+
+    def leave_ok(self):
+        if not self.touched:
+            return True
+        return yes("  unsaved nudges in this stage (s to save). Leave anyway? [y/n] ")
+
+    def nudge(self, cmd):
+        ch = self.sel
+        d = rig.STEP_US * (10 if len(cmd) == 2 else 1) * (1 if cmd[0] == "+" else -1)
+        cur = self.r.pos.get(ch, self.r.pose(ch, "home"))
+        if rig.SERVOS[ch][1] == "swing":
+            target = self.swing_limit(ch, cur + d * self.sign())
+        else:
+            target = self.r.clamp(ch, cur + d)
+        if target == cur:
+            print("  at the limit")
+            return
+        self._move(ch, target)
+        self.touched.add(ch)
+        self.show_one(ch)
+
+    def save(self):
+        if not self.touched:
+            print("  nothing nudged in this stage")
+            return
+        for ch in sorted(self.touched):
+            us = self.r.pos[ch]
+            if rig.SERVOS[ch][1] == "swing":
+                name = self.key(self.stage)
+            else:
+                arm = FL.index(ch)
+                name = "back" if arm in FLIPPED[self.stage] else "home"
+            self.r.save_pose(ch, name, us)
+            print("  saved %s %s = %d us" % (self.tag(ch), name, us))
+        self.touched = set()
+
+    def reset(self):
+        if self.stage == "home":
+            print("  home is the stack calibration; nudge and s to change it")
+            return
+        k = self.key(self.stage)
+        for ch in SW:
+            self.r.cal.get(str(ch), {}).pop(k, None)
+        rig._save(rig.CAL_FILE, self.r.cal)
+        print("  %s back to defaults" % k)
+        self.goto(self.stage)
+
+    def check_dir(self):
+        ch = SW[0]
+        home = self.r.pose(ch, "home")
+        print("\n  Direction check: arm 0 turns 8 deg and back. Watch it.")
+        self._move(ch, home + rig.deg_to_us(ch, 8), delay=SWING_DELAY)
+        ccw = yes("  Seen from the audience (facing the cards), did arm 0 turn "
+                  "COUNTER-CLOCKWISE? [y/n] ")
+        self._move(ch, home, delay=SWING_DELAY)
+        self.r.cal[SIGN_KEY] = ccw
+        rig._save(rig.CAL_FILE, self.r.cal)
+        print("  saved: + us is %s" % ("counter-clockwise" if ccw else "clockwise"))
+
+    # ---- printing ---------------------------------------------------
+    def name(self, stage):
+        return "home (stack)" if stage == "home" else \
+            "%s%s (%s)" % (self.branch, stage, "hearts" if self.branch == "h" else "diamonds")
+
+    def tag(self, ch):
+        return ("a%d" % SW.index(ch)) if ch in SW else ("f%d" % FL.index(ch))
+
+    def show_one(self, ch):
+        us = self.r.pos.get(ch)
+        home = self.r.pose(ch, "home")
+        if us is None:
+            print("  %s ch%-2d  ?" % (self.tag(ch), ch))
+            return
+        deg = rig.us_to_deg(ch, us - home)
+        if ch in SW:
+            deg *= self.sign()
+            txt = "%+6.1f deg %s" % (deg, "(ccw)" if deg > 0 else "(cw)" if deg < 0 else "")
+        else:
+            txt = "%5.0f deg from home" % deg
+        print("  %s ch%-2d %4d us  %s%s" % (self.tag(ch), ch, us, txt,
+                                           "  *" if ch in self.touched else ""))
+
+    def show(self):
+        for a in range(4):
+            print("  arm %d%s" % (a, " (gimmick)" if a == GIMMICK else ""))
+            self.show_one(SW[a])
+            self.show_one(FL[a])
+
+
+def main():
+    if len(SW) != 4 or len(FL) != 4:
+        raise SystemExit("rig.SERVOS must have 4 swing and 4 flip channels")
+    r = rig.Rig()
+    p = Poses(r)
+    print(__doc__.split("Commands:")[1])
+    try:
+        input("All servos go to the stack pose, one at a time. Hands clear, then Enter... ")
+        p.goto("home")
+        if SIGN_KEY not in r.cal:
+            p.check_dir()
+        while True:
+            sel = "" if p.sel is None else " [%s]" % p.tag(p.sel)
+            line = input("poses %s%s> " % (p.name(p.stage).split(" ")[0], sel)).strip().lower()
+            if not line:
+                continue
+            if line == "q":
+                if p.leave_ok():
+                    break
+                continue
+            if line in ("h", "d"):
+                if line != p.branch and p.leave_ok():
+                    if p.stage != "home":
+                        p.goto("home")
+                    p.branch = line
+                    print("  branch: %s" % ("hearts" if line == "h" else "diamonds"))
+                continue
+            if line in STAGES or line == "0":
+                stage = "home" if line == "0" else line
+                if p.leave_ok():
+                    p.goto(stage)
+                continue
+            if line in ("n", "p"):
+                i = STAGES.index(p.stage) + (1 if line == "n" else -1)
+                if not 0 <= i < len(STAGES):
+                    print("  no stage there")
+                elif p.leave_ok():
+                    p.goto(STAGES[i])
+                continue
+            if len(line) == 2 and line[0] in "af" and line[1] in "0123":
+                arm = int(line[1])
+                p.sel = SW[arm] if line[0] == "a" else FL[arm]
+                p.show_one(p.sel)
+                continue
+            if line in ("+", "-", "++", "--"):
+                if p.sel is None:
+                    print("  select a servo first: a0..a3 or f0..f3")
+                else:
+                    p.nudge(line)
+                continue
+            if line == "s":
+                p.save()
+            elif line == "r":
+                p.reset()
+            elif line == "again":
+                if p.leave_ok():
+                    stage = p.stage
+                    p.goto("home")
+                    p.goto(stage)
+            elif line == "show":
+                p.show()
+            elif line == "dir":
+                if p.stage != "home":
+                    if not p.leave_ok():
+                        continue
+                    p.goto("home")
+                p.check_dir()
+            else:
+                print(__doc__.split("Commands:")[1])
+    except (KeyboardInterrupt, EOFError):
+        print()
+    finally:
+        r.release_all()
+        r.close()
+        print("Released all. Poses are in calibration.json")
+
+
+if __name__ == "__main__":
+    main()
