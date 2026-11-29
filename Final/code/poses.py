@@ -26,6 +26,9 @@ Commands:
   speed N             a 180 deg flip takes N seconds (default 1.0, saved)
   link                flips together / one at a time (toggle, starts: together)
   oneway              swing one-way approach on / off (toggle, starts: on)
+  combo               3a in one motion (blanks spread + flip) or old 3a/3b (toggle, starts: on)
+  flipat N            3a: cards start flipping when the spread is N of the way, 0-1
+                      (default 1.0 = after every arm has stopped; saved)
   s                   save the servos you nudged in this stage
   r                   forget this stage's saved swing values (back to defaults)
   again               go home, then back to this stage (repeatability check)
@@ -63,6 +66,9 @@ FLIP_DELAY = 0.01                 # s per step while flipping
 OVERSHOOT_US = 25                 # 5 PCA9685 ticks, about 3.4 deg
 SIGN_KEY = "_swing_plus_us_is_ccw"
 SPEED_KEY = "_flip_seconds"
+FLIPAT_KEY = "_3a_flip_at"
+BLANKS = [a for a in range(4) if a != GIMMICK]
+SWING_STAGGER = 0.08              # s between the three blank arms starting (eases the current surge)
 
 SW = sorted(c for c in rig.SERVOS if rig.SERVOS[c][1] == "swing")   # arm 0..3
 FL = sorted(c for c in rig.SERVOS if rig.SERVOS[c][1] == "flip")
@@ -84,6 +90,8 @@ class Poses:
         self.touched = set()
         self.flip_seconds = r.cal.get(SPEED_KEY, FLIP_SECONDS)
         self.link = True              # flips move together
+        self.combo = True             # 3a: blanks spread and flip in one motion
+        self.flip_at = r.cal.get(FLIPAT_KEY, 1.0)
         self.one_way = True           # swings use the one-way approach
 
     def flip_kw(self):
@@ -125,7 +133,12 @@ class Poses:
 
     def flip_target(self, arm, stage):
         ch = FL[arm]
-        return self.flip_back(ch) if arm in FLIPPED[stage] else self.r.pose(ch, "home")
+        return self.flip_back(ch) if arm in self.flipped(stage) else self.r.pose(ch, "home")
+
+    def flipped(self, stage):
+        if stage == "3a" and self.combo:
+            return [0, 1, 2, 3]
+        return FLIPPED[stage]
 
     # ---- moving -----------------------------------------------------
     def _move(self, ch, target, **kw):
@@ -163,6 +176,46 @@ class Poses:
                 time.sleep(FLIP_DELAY)
         r._save_state()
 
+    def _combined(self, swing_t, flip_t):
+        """Swings (staggered starts) and flips on one timeline. A card starts
+        flipping once its own arm and the whole spread are flip_at of the way.
+        Swings still end with the one-way approach."""
+        r = self.r
+        dt = FLIP_DELAY
+        for c in list(swing_t) + list(flip_t):
+            if c not in r.pos:
+                r.move(c, (swing_t.get(c) or flip_t.get(c)), quiet=True)   # unknown: jump
+            elif c not in r.live:
+                r.write(c, r.pos[c])
+        plan = {}                      # ch -> (start_us, end_us, t_start, t_len)
+        for i, (c, t) in enumerate(swing_t.items()):
+            a, b = r.pos[c], t
+            if self.one_way and b < a:
+                b = t - OVERSHOOT_US
+            length = abs(b - a) / rig.STEP_US * SWING_DELAY
+            plan[c] = (a, b, i * SWING_STAGGER, length)
+        t_all = max([s0 + l for _, _, s0, l in plan.values()] or [0.0])
+        for c, t in flip_t.items():
+            # wait until BOTH its own arm and the whole spread are flip_at of the way
+            # (flip_at = 1.0: no card turns until every arm has stopped)
+            arm = FL.index(c)
+            _, _, s0, l = plan.get(SW[arm], (0, 0, 0.0, 0.0))
+            a = r.pos[c]
+            start = max(s0 + self.flip_at * l, self.flip_at * t_all)
+            plan[c] = (a, t, start, self.flip_seconds * abs(t - a) / 2000)
+        total = max(s + l for _, _, s, l in plan.values()) if plan else 0
+        n = int(total / dt) + 1
+        for k in range(1, n + 1):
+            now = k * dt
+            for c, (a, b, s0, l) in plan.items():
+                f = 1.0 if l <= 0 else min(1.0, max(0.0, (now - s0) / l))
+                r.write(c, a + (b - a) * f)
+            if not r.dry:
+                time.sleep(dt)
+        for c, t in swing_t.items():       # finish the one-way approach
+            r.move(c, t, quiet=True, delay=SWING_DELAY)
+        r._save_state()
+
     def _flips(self, chans, flip):
         if not chans:
             return
@@ -184,8 +237,19 @@ class Poses:
         down = [c for c in down if pos.get(c) != flip[c] or c not in self.r.live]
         up = [c for c in up if pos.get(c) != flip[c] or c not in self.r.live]
         self._flips(down, flip)
-        for c in SW:
-            self._move(c, swing[c], delay=SWING_DELAY)
+        if stage == "3a" and self.combo:
+            blank_sw = [SW[a] for a in BLANKS]
+            blank_fl = [FL[a] for a in BLANKS if FL[a] in up]
+            for c in SW:
+                if c not in blank_sw:
+                    self._move(c, swing[c], delay=SWING_DELAY)
+            print("  3a in one motion: each blank flips at %.0f%% of its own swing"
+                  % (self.flip_at * 100))
+            self._combined({c: swing[c] for c in blank_sw}, {c: flip[c] for c in blank_fl})
+            up = [c for c in up if c not in blank_fl]
+        else:
+            for c in SW:
+                self._move(c, swing[c], delay=SWING_DELAY)
         self._flips(up, flip)
         self.stage = stage
         self.touched = set()
@@ -221,7 +285,7 @@ class Poses:
                 name = self.key(self.stage)
             else:
                 arm = FL.index(ch)
-                name = "back" if arm in FLIPPED[self.stage] else "home"
+                name = "back" if arm in self.flipped(self.stage) else "home"
             self.r.save_pose(ch, name, us)
             print("  saved %s %s = %d us" % (self.tag(ch), name, us))
         self.touched = set()
@@ -341,11 +405,19 @@ def main():
                     p.nudge(line)
                 continue
             parts = line.split()
-            if parts[0] in ("fan", "speed") and len(parts) == 2:
+            if parts[0] in ("fan", "speed", "flipat") and len(parts) == 2:
                 try:
                     v = float(parts[1])
                 except ValueError:
                     print("  give a number, e.g. %s 6" % parts[0]); continue
+                if parts[0] == "flipat":
+                    if not 0 <= v <= 1:
+                        print("  use 0-1 (1 = flip after the spread, 0.5 = halfway)"); continue
+                    p.flip_at = v
+                    r.cal[FLIPAT_KEY] = v
+                    rig._save(rig.CAL_FILE, r.cal)
+                    print("  saved: 3a cards flip at %.0f%% of their own swing" % (v * 100))
+                    continue
                 if parts[0] == "speed":
                     if not 0.3 <= v <= 10:
                         print("  use 0.3-10 seconds"); continue
@@ -363,6 +435,12 @@ def main():
             if line == "link":
                 p.link = not p.link
                 print("  flips: %s" % ("together" if p.link else "one at a time"))
+                continue
+            if line == "combo":
+                if p.stage in ("3a", "3b"):
+                    print("  go to 2b first, then toggle"); continue
+                p.combo = not p.combo
+                print("  3a: %s" % ("spread + flip in one motion" if p.combo else "spread only (flip in 3b)"))
                 continue
             if line == "oneway":
                 p.one_way = not p.one_way
