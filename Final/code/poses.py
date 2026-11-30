@@ -26,6 +26,9 @@ Commands:
   speed N             a 180 deg flip takes N seconds (default 1.0, saved)
   link                flips together / one at a time (toggle, starts: together)
   oneway              swing one-way approach on / off (toggle, starts: on)
+  combo2              2a in one motion (gimmick out + flip) or old 2a/2b (toggle, starts: on)
+  flipat2 N           2a: gimmick starts flipping when its swing is N of the way, 0-1
+                      (default 1.0 = after it stops; saved)
   combo               3a in one motion (blanks spread + flip) or old 3a/3b (toggle, starts: on)
   flipat N            3a: cards start flipping when the spread is N of the way, 0-1
                       (default 1.0 = after every arm has stopped; saved)
@@ -67,6 +70,7 @@ OVERSHOOT_US = 25                 # 5 PCA9685 ticks, about 3.4 deg
 SIGN_KEY = "_swing_plus_us_is_ccw"
 SPEED_KEY = "_flip_seconds"
 FLIPAT_KEY = "_3a_flip_at"
+FLIPAT2_KEY = "_2a_flip_at"
 BLANKS = [a for a in range(4) if a != GIMMICK]
 SWING_STAGGER = 0.08              # s between the three blank arms starting (eases the current surge)
 
@@ -92,6 +96,8 @@ class Poses:
         self.link = True              # flips move together
         self.combo = True             # 3a: blanks spread and flip in one motion
         self.flip_at = r.cal.get(FLIPAT_KEY, 1.0)
+        self.combo2 = True            # 2a: gimmick swings out and flips in one motion
+        self.flip_at2 = r.cal.get(FLIPAT2_KEY, 1.0)
         self.one_way = True           # swings use the one-way approach
 
     def flip_kw(self):
@@ -138,6 +144,8 @@ class Poses:
     def flipped(self, stage):
         if stage == "3a" and self.combo:
             return [0, 1, 2, 3]
+        if stage == "2a" and self.combo2:
+            return [GIMMICK]
         return FLIPPED[stage]
 
     # ---- moving -----------------------------------------------------
@@ -176,7 +184,7 @@ class Poses:
                 time.sleep(FLIP_DELAY)
         r._save_state()
 
-    def _combined(self, swing_t, flip_t):
+    def _combined(self, swing_t, flip_t, flip_at):
         """Swings (staggered starts) and flips on one timeline. A card starts
         flipping once its own arm and the whole spread are flip_at of the way.
         Swings still end with the one-way approach."""
@@ -201,7 +209,7 @@ class Poses:
             arm = FL.index(c)
             _, _, s0, l = plan.get(SW[arm], (0, 0, 0.0, 0.0))
             a = r.pos[c]
-            start = max(s0 + self.flip_at * l, self.flip_at * t_all)
+            start = max(s0 + flip_at * l, flip_at * t_all)
             plan[c] = (a, t, start, self.flip_seconds * abs(t - a) / 2000)
         total = max(s + l for _, _, s, l in plan.values()) if plan else 0
         n = int(total / dt) + 1
@@ -237,16 +245,21 @@ class Poses:
         down = [c for c in down if pos.get(c) != flip[c] or c not in self.r.live]
         up = [c for c in up if pos.get(c) != flip[c] or c not in self.r.live]
         self._flips(down, flip)
+        arms, at = None, 1.0
         if stage == "3a" and self.combo:
-            blank_sw = [SW[a] for a in BLANKS]
-            blank_fl = [FL[a] for a in BLANKS if FL[a] in up]
+            arms, at = BLANKS, self.flip_at
+        elif stage == "2a" and self.combo2:
+            arms, at = [GIMMICK], self.flip_at2
+        if arms:
+            m_sw = [SW[a] for a in arms]
+            m_fl = [FL[a] for a in arms if FL[a] in up]
             for c in SW:
-                if c not in blank_sw:
+                if c not in m_sw:
                     self._move(c, swing[c], delay=SWING_DELAY)
-            print("  3a in one motion: each blank flips at %.0f%% of its own swing"
-                  % (self.flip_at * 100))
-            self._combined({c: swing[c] for c in blank_sw}, {c: flip[c] for c in blank_fl})
-            up = [c for c in up if c not in blank_fl]
+            print("  %s in one motion: swing out and flip, flips start at %.0f%% of the swing"
+                  % (stage, at * 100))
+            self._combined({c: swing[c] for c in m_sw}, {c: flip[c] for c in m_fl}, at)
+            up = [c for c in up if c not in m_fl]
         else:
             for c in SW:
                 self._move(c, swing[c], delay=SWING_DELAY)
@@ -405,11 +418,19 @@ def main():
                     p.nudge(line)
                 continue
             parts = line.split()
-            if parts[0] in ("fan", "speed", "flipat") and len(parts) == 2:
+            if parts[0] in ("fan", "speed", "flipat", "flipat2") and len(parts) == 2:
                 try:
                     v = float(parts[1])
                 except ValueError:
                     print("  give a number, e.g. %s 6" % parts[0]); continue
+                if parts[0] == "flipat2":
+                    if not 0 <= v <= 1:
+                        print("  use 0-1 (1 = flip after it is out, 0.5 = halfway)"); continue
+                    p.flip_at2 = v
+                    r.cal[FLIPAT2_KEY] = v
+                    rig._save(rig.CAL_FILE, r.cal)
+                    print("  saved: 2a gimmick flips at %.0f%% of its swing" % (v * 100))
+                    continue
                 if parts[0] == "flipat":
                     if not 0 <= v <= 1:
                         print("  use 0-1 (1 = flip after the spread, 0.5 = halfway)"); continue
@@ -435,6 +456,12 @@ def main():
             if line == "link":
                 p.link = not p.link
                 print("  flips: %s" % ("together" if p.link else "one at a time"))
+                continue
+            if line == "combo2":
+                if p.stage not in ("home", "1"):
+                    print("  go to 1 first, then toggle"); continue
+                p.combo2 = not p.combo2
+                print("  2a: %s" % ("gimmick out + flip in one motion" if p.combo2 else "out only (flip in 2b)"))
                 continue
             if line == "combo":
                 if p.stage in ("3a", "3b"):
