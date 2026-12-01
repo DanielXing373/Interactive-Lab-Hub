@@ -296,7 +296,9 @@ class Poses:
                 self._combined({c: swing[c] for c in m_sw}, {c: flip[c] for c in m_fl}, at)
             up = [c for c in up if c not in m_fl]
         else:
-            for c in SW:
+            # going home: back arm first, so the gimmick (arm 2) is home second,
+            # not third, and spends less time out after the show
+            for c in (SW[::-1] if stage == "home" else SW):
                 self._move(c, swing[c], delay=SWING_DELAY)
         self._flips(up, flip)
         self.stage = stage
