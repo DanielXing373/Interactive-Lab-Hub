@@ -31,10 +31,12 @@ Commands:
                       (default 1.0 = after it stops; saved)
   dodge N             2a: arm 3 steps N deg out of the gimmick's way first, comes back
                       after the flip (hearts: clockwise, diamonds: counter-clockwise;
-                      default 10, 0 = off; saved)
+                      default 10, 0 = off, up to 45; saved)
   combo               3a in one motion (blanks spread + flip) or old 3a/3b (toggle, starts: on)
-  flipat N            3a: cards start flipping when the spread is N of the way, 0-1
-                      (default 1.0 = after every arm has stopped; saved)
+  seq                 3a: blanks flip one by one (front to back) or all together
+                      (toggle, starts: one by one)
+  flipat N            3a, together only: cards start flipping when the spread is N of
+                      the way, 0-1 (default 1.0 = after every arm has stopped; saved)
   s                   save the servos you nudged in this stage
   r                   forget this stage's saved swing values (back to defaults)
   again               go home, then back to this stage (repeatability check)
@@ -55,7 +57,9 @@ SWING = {
     "1":  [-5.25, -1.75, 1.75, 5.25],
     "2a": ["1", "1", 40, "1"],
     "2b": ["2a", "2a", "2a", "2a"],
-    "3a": [-44, -16, "2b", 12],
+    # 3a: arm 0 stays far out; arm 1 and arm 3 close up toward it, so the three
+    # blanks sit together with a clear gap before the gimmick (+40)
+    "3a": [-44, -26, "2b", -8],
     "3b": ["3a", "3a", "3a", "3a"],
 }
 # Which arms have their card flipped to the back in each stage.
@@ -81,6 +85,8 @@ DODGE_KEY = "_2a_dodge_deg"
 DODGE_DEG = 10
 BLANKS = [a for a in range(4) if a != GIMMICK]
 SWING_STAGGER = 0.08              # s between the three blank arms starting (eases the current surge)
+SEQ_ORDER = [0, 1, 3]             # 3a one by one: blanks flip front to back
+SEQ_GAP = 0.3                     # s pause between two blanks flipping
 
 SW = sorted(c for c in rig.SERVOS if rig.SERVOS[c][1] == "swing")   # arm 0..3
 FL = sorted(c for c in rig.SERVOS if rig.SERVOS[c][1] == "flip")
@@ -103,6 +109,7 @@ class Poses:
         self.flip_seconds = r.cal.get(SPEED_KEY, FLIP_SECONDS)
         self.link = True              # flips move together
         self.combo = True             # 3a: blanks spread and flip in one motion
+        self.seq3 = True              # 3a: blanks flip one by one after the spread
         self.flip_at = r.cal.get(FLIPAT_KEY, 1.0)
         self.combo2 = True            # 2a: gimmick swings out and flips in one motion
         self.flip_at2 = r.cal.get(FLIPAT2_KEY, 1.0)
@@ -276,9 +283,19 @@ class Poses:
                         t = self.dodge_target(t)
                         print("  arm %d steps %.1f deg aside" % (DODGE_ARM, self.dodge))
                     self._move(c, t, delay=SWING_DELAY)
-            print("  %s in one motion: swing out and flip, flips start at %.0f%% of the swing"
-                  % (stage, at * 100))
-            self._combined({c: swing[c] for c in m_sw}, {c: flip[c] for c in m_fl}, at)
+            seq = stage == "3a" and self.seq3
+            if seq:
+                print("  3a: blanks spread, then flip one by one")
+                self._combined({c: swing[c] for c in m_sw}, {}, at)
+                for a in SEQ_ORDER:
+                    if FL[a] in m_fl:
+                        if not self.r.dry:
+                            time.sleep(SEQ_GAP)
+                        self._move(FL[a], flip[FL[a]], **self.flip_kw())
+            else:
+                print("  %s in one motion: swing out and flip, flips start at %.0f%% of the swing"
+                      % (stage, at * 100))
+                self._combined({c: swing[c] for c in m_sw}, {c: flip[c] for c in m_fl}, at)
             if dodge:
                 print("  arm %d back" % DODGE_ARM)
                 self._move(SW[DODGE_ARM], swing[SW[DODGE_ARM]], delay=SWING_DELAY)
@@ -447,8 +464,8 @@ def main():
                 except ValueError:
                     print("  give a number, e.g. %s 6" % parts[0]); continue
                 if parts[0] == "dodge":
-                    if not 0 <= v <= 30:
-                        print("  use 0-30 deg (0 = off)"); continue
+                    if not 0 <= v <= 45:
+                        print("  use 0-45 deg (0 = off)"); continue
                     p.dodge = v
                     r.cal[DODGE_KEY] = v
                     rig._save(rig.CAL_FILE, r.cal)
@@ -499,6 +516,10 @@ def main():
                     print("  go to 2b first, then toggle"); continue
                 p.combo = not p.combo
                 print("  3a: %s" % ("spread + flip in one motion" if p.combo else "spread only (flip in 3b)"))
+                continue
+            if line == "seq":
+                p.seq3 = not p.seq3
+                print("  3a blanks flip: %s" % ("one by one" if p.seq3 else "together"))
                 continue
             if line == "oneway":
                 p.one_way = not p.one_way
