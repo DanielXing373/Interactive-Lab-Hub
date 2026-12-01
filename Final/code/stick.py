@@ -20,7 +20,8 @@ import time
 
 MAP = {"V-": "left", "V+": "right", "H+": "up", "H-": "down"}
 MIDDLE = 512     # raw middle (measured: H ~509, V ~514)
-PUSH = 250       # this far from the middle = a push (full push reaches ~512)
+PUSH = 400       # this far from the middle = a push (full push reaches ~512, so ~80% of
+                 # the travel; was 250 = half way, too easy to trigger by accident)
 BACK = 100       # both axes this close to the middle = released
 RATE = 0.02      # s between reads
 
