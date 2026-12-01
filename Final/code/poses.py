@@ -29,9 +29,9 @@ Commands:
   combo2              2a in one motion (gimmick out + flip) or old 2a/2b (toggle, starts: on)
   flipat2 N           2a: gimmick starts flipping when its swing is N of the way, 0-1
                       (default 1.0 = after it stops; saved)
-  dodge N             2a: arm 3 steps N deg out of the gimmick's way first, comes back
-                      after the flip (hearts: clockwise, diamonds: counter-clockwise;
-                      default 10, 0 = off, up to 45; saved)
+  dodge N             2a: arm 3 steps N deg out of the gimmick's way before it flips and
+                      stays there until 3a (hearts: clockwise, diamonds: counter-clockwise;
+                      default 20, 0 = off, up to 45; saved)
   combo               3a in one motion (blanks spread + flip) or old 3a/3b (toggle, starts: on)
   seq                 3a: blanks flip one by one (front to back) or all together
                       (toggle, starts: one by one)
@@ -57,9 +57,10 @@ SWING = {
     "1":  [-5.25, -1.75, 1.75, 5.25],
     "2a": ["1", "1", 40, "1"],
     "2b": ["2a", "2a", "2a", "2a"],
-    # 3a: arm 0 stays far out; arm 1 and arm 3 close up toward it, so the three
-    # blanks sit together with a clear gap before the gimmick (+40)
-    "3a": [-44, -26, "2b", -8],
+    # 3a: arm 0 stays far out, arm 1 closes up toward it (-18 keeps ~14 mm between
+    # the flipping cards in the CAD model; -16 was the old tested value), arm 3 stays
+    # at home (it hits the bracket at +12 and at -8), leaving a gap before the gimmick
+    "3a": [-44, -18, "2b", 0],
     "3b": ["3a", "3a", "3a", "3a"],
 }
 # Which arms have their card flipped to the back in each stage.
@@ -78,11 +79,11 @@ SIGN_KEY = "_swing_plus_us_is_ccw"
 SPEED_KEY = "_flip_seconds"
 FLIPAT_KEY = "_3a_flip_at"
 FLIPAT2_KEY = "_2a_flip_at"
-# 2a: the flipping gimmick sweeps into arm 3, so arm 3 steps aside first.
+# 2a: the gimmick flips early, while it is still over arm 3, so arm 3 steps aside
+# first (away from the gimmick) and stays there until 3a. Arm 1 does not move (a
+# second arm moving would draw the eye); flip_at2 is kept late enough to clear it.
 # Hearts degrees like SWING: hearts dodges clockwise (-), diamonds mirrored (+).
-DODGE_ARM = 3
-DODGE_KEY = "_2a_dodge_deg"
-DODGE_DEG = 10
+DODGE = {3: ("_2a_dodge_deg", 20)}   # arm: (cal key, default)
 BLANKS = [a for a in range(4) if a != GIMMICK]
 SWING_STAGGER = 0.08              # s between the three blank arms starting (eases the current surge)
 SEQ_ORDER = [0, 1, 3]             # 3a one by one: blanks flip front to back
@@ -113,7 +114,7 @@ class Poses:
         self.flip_at = r.cal.get(FLIPAT_KEY, 1.0)
         self.combo2 = True            # 2a: gimmick swings out and flips in one motion
         self.flip_at2 = r.cal.get(FLIPAT2_KEY, 1.0)
-        self.dodge = r.cal.get(DODGE_KEY, DODGE_DEG)
+        self.dodge = {a: r.cal.get(k, d) for a, (k, d) in DODGE.items()}
         self.one_way = True           # swings use the one-way approach
 
     def flip_kw(self):
@@ -141,16 +142,18 @@ class Poses:
         saved = self.r.cal.get(str(ch), {}).get(self.key(stage))
         if saved is not None:
             return saved
+        if stage == "2a" and self.dodge.get(arm):
+            return self.dodge_target(arm, self.swing_target(arm, "1"))
         spec = SWING[stage][arm]
         if isinstance(spec, str):
             return self.swing_target(arm, spec)
         deg = spec if self.branch == "h" else -spec
         return self.swing_limit(ch, home + self.sign() * rig.deg_to_us(ch, deg))
 
-    def dodge_target(self, us):
-        """Arm 3 during the 2a motion: its 2a pose, moved out of the way."""
-        ch = SW[DODGE_ARM]
-        deg = -self.dodge if self.branch == "h" else self.dodge
+    def dodge_target(self, arm, us):
+        """2a pose of a dodging arm: its stage-1 pose, moved away from the gimmick."""
+        ch = SW[arm]
+        deg = -self.dodge[arm] if self.branch == "h" else self.dodge[arm]
         return self.swing_limit(ch, us + self.sign() * rig.deg_to_us(ch, deg))
 
     def flip_back(self, ch):
@@ -275,14 +278,9 @@ class Poses:
         if arms:
             m_sw = [SW[a] for a in arms]
             m_fl = [FL[a] for a in arms if FL[a] in up]
-            dodge = stage == "2a" and self.dodge > 0 and FL[GIMMICK] in m_fl
             for c in SW:
                 if c not in m_sw:
-                    t = swing[c]
-                    if dodge and c == SW[DODGE_ARM]:
-                        t = self.dodge_target(t)
-                        print("  arm %d steps %.1f deg aside" % (DODGE_ARM, self.dodge))
-                    self._move(c, t, delay=SWING_DELAY)
+                    self._move(c, swing[c], delay=SWING_DELAY)   # 2a: arms 1 and 3 dodge here
             seq = stage == "3a" and self.seq3
             if seq:
                 print("  3a: blanks spread, then flip one by one")
@@ -296,9 +294,6 @@ class Poses:
                 print("  %s in one motion: swing out and flip, flips start at %.0f%% of the swing"
                       % (stage, at * 100))
                 self._combined({c: swing[c] for c in m_sw}, {c: flip[c] for c in m_fl}, at)
-            if dodge:
-                print("  arm %d back" % DODGE_ARM)
-                self._move(SW[DODGE_ARM], swing[SW[DODGE_ARM]], delay=SWING_DELAY)
             up = [c for c in up if c not in m_fl]
         else:
             for c in SW:
@@ -466,10 +461,11 @@ def main():
                 if parts[0] == "dodge":
                     if not 0 <= v <= 45:
                         print("  use 0-45 deg (0 = off)"); continue
-                    p.dodge = v
-                    r.cal[DODGE_KEY] = v
+                    arm = 3
+                    p.dodge[arm] = v
+                    r.cal[DODGE[arm][0]] = v
                     rig._save(rig.CAL_FILE, r.cal)
-                    print("  saved: in 2a arm %d steps %.1f deg aside" % (DODGE_ARM, v))
+                    print("  saved: in 2a arm 3 steps %.1f deg aside (go to 1, then 2a to see it)" % v)
                     continue
                 if parts[0] == "flipat2":
                     if not 0 <= v <= 1:
