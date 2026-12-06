@@ -7,12 +7,14 @@ Play the show's WAV files (made by render_sounds.py) on the USB speaker.
   s.wait()              # block until it is done
   s.say("q1")           # play and wait
   s.stop()
+  s.cue("r3_pick_h")    # seconds into the file where the motion starts ("^"), or None
 
 Uses aplay (ALSA). The USB speaker is found by name in `aplay -l`; set
 SOUND_DEV=plughw:2,0 (or similar) to force a device. Volume: alsamixer.
 Run with SOUND_DRY=1 to print instead of playing.
 """
 
+import json
 import os
 import re
 import subprocess
@@ -40,12 +42,26 @@ class Sound:
         self.dry = os.environ.get("SOUND_DRY") == "1"
         self.dev = os.environ.get("SOUND_DEV") or (None if self.dry else find_usb())
         self.proc = None
+        self.started = 0.0
+        try:
+            with open(os.path.join(SOUNDS, "cues.json")) as f:
+                self.cues = json.load(f)
+        except (OSError, ValueError):
+            self.cues = {}
+
+    def cue(self, name):
+        return self.cues.get(name)
+
+    def elapsed(self):
+        """Seconds since the current file started playing."""
+        return time.time() - self.started
 
     def path(self, name):
         return os.path.join(SOUNDS, name + ".wav")
 
     def play(self, name):
         self.stop()
+        self.started = time.time()
         p = self.path(name)
         if not os.path.exists(p):
             print("  [sound] missing %s.wav: run render_sounds.py" % name)

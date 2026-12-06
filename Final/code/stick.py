@@ -41,11 +41,14 @@ class Stick:
             self.j.begin()
         self.armed = False       # True once the stick has been seen in the middle
         self.pushed = None       # direction of the push in progress
+        self.since = 0.0         # when that push started
         self.last_b = 1
 
     def poll(self):
         """Read once. Returns 'left' / 'right' / 'up' / 'down' / 'button' at the
         moment a push starts (or the button goes down), else None."""
+        if self.sim:
+            return None
         h, v, b = self.j.horizontal, self.j.vertical, self.j.button
         ev = None
         if b != self.last_b:
@@ -59,9 +62,15 @@ class Stick:
         elif self.armed and self.pushed is None and max(abs(dh), abs(dv)) > PUSH:
             code = ("H+" if dh > 0 else "H-") if abs(dh) >= abs(dv) else ("V+" if dv > 0 else "V-")
             self.pushed = MAP[code]
+            self.since = time.time()
             self.armed = False
             ev = ev or self.pushed
         return ev
+
+    def held(self, direction):
+        """Seconds the stick has been held out in this direction (0 if not).
+        Only as fresh as the last poll()."""
+        return time.time() - self.since if self.pushed == direction else 0.0
 
     def flush(self):
         """Forget anything pushed so far: the next push must start from the middle."""

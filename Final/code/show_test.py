@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Show test with sound: the two joystick choices pick the path, then the cards
-do the three reveals, each line spoken before its motion.
+do the three reveals, in step with the lines.
 Home and quitting are typed in the terminal.
 
   python show_test.py
@@ -14,13 +14,17 @@ Terminal commands (type, then Enter):
 A round:
   1. cards go home first if they are not there
   2. welcome, Q1; Q2 (red: pick a suit / black: remove a suit)
-     - a push only counts after the question has finished playing
+     - left / right only count after the question has finished playing
+     - UP replays the question (any time during a question)
      - every accepted push beeps
      - 15 s without an answer: the hint plays; after 3 silent tries: bye
-  3. the choice is said back, then reveal 1 (fan)
-  4. 2 s, reveal 2 line, gimmick out + flip
-  5. 2 s, reveal 3 line, blanks spread + flip
+  3. the choice is said back; the fan (reveal 1) opens at the ^ in that line
+  4. 2 s, reveal 2 line; the gimmick moves at its ^
+  5. 2 s, reveal 3 line; the blanks move at its ^
   6. 3 s, thanks. The cards stay out until you type home.
+
+DOWN held for 3 s, any time in a round: reset (sound stops, cards go home).
+A motion that is already running finishes first, so keep holding.
 
 Ctrl+C stops at once (sound too); then type home (or q).
 Uses the poses saved by poses.py and the sounds made by render_sounds.py.
@@ -37,12 +41,18 @@ TIMEOUT = 15      # s to answer, counted from the end of the question
 TRIES = 3         # silent tries before giving up
 PAUSE = 2.0       # s between reveals
 THANKS_AFTER = 3.0
+RESET_HOLD = 3.0  # s holding DOWN to reset
+TICK = 0.02
 
 QUESTIONS = {     # question -> (line, hint line)
     "q1": ("q1", "q1_hint"),
     "q2_red": ("q2_red", "q2_red_hint"),
     "q2_black": ("q2_black", "q2_black_hint"),
 }
+
+
+class Reset(Exception):
+    """DOWN was held long enough: abandon the round."""
 
 
 class Show:
@@ -52,28 +62,94 @@ class Show:
         self.stick = stick.Stick()
         self.snd = sound.Sound()
 
-    def say(self, name):
+    # ---- joystick, read all the time between motions ------------------
+    def check(self):
+        """Read the stick once. Returns a new push, if any; raises Reset
+        once DOWN has been held for RESET_HOLD."""
+        ev = self.stick.poll()
+        if self.stick.held("down") >= RESET_HOLD:
+            raise Reset()
+        return ev
+
+    def sleep(self, secs):
+        end = time.time() + secs
+        while time.time() < end:
+            self.check()
+            time.sleep(TICK)
+
+    def beep(self):
+        self.snd.play(lines.BEEP)
+        while self.snd.playing():          # let it finish, or the next line cuts it off
+            self.check()
+            time.sleep(TICK)
+
+    def say(self, name, motion=None, ask=False):
+        """Play a line. motion (a function) starts at the line's ^ cue, or after
+        the line if it has none. With ask=True an UP push during the line
+        returns 'up' at once (the caller replays). Other pushes are ignored."""
         print('   "%s"' % lines.text(name))
-        self.snd.say(name)
+        self.snd.play(name)
+        cue = self.snd.cue(name) if motion else None
+        while self.snd.playing():
+            if motion and cue is not None and self.snd.elapsed() >= cue:
+                motion()
+                motion = None
+            ev = self.check()
+            if ask and ev == "up":
+                return "up"
+            time.sleep(TICK)
+        if motion:
+            motion()
+        return None
 
     def ask(self, q):
-        """Play the question, then wait for left/right. None after TRIES silent tries."""
+        """Play the question, then wait for left/right. None after TRIES silent
+        tries. UP replays the question and restarts the 15 s."""
         line, hint = QUESTIONS[q]
-        for i in range(TRIES):
-            self.say(line if i == 0 else hint)
-            ev = self.stick.wait(("left", "right"), TIMEOUT)   # pushes during the line don't count
-            if ev:
-                self.snd.say(lines.BEEP)          # let it finish, or the next line cuts it off
-                print("   got: %s" % ev.upper())
-                return ev
+        tries, name = 0, line
+        while tries < TRIES:
+            ev = self.say(name, ask=True)
+            if ev != "up":
+                end = time.time() + TIMEOUT
+                while time.time() < end:
+                    ev = self.check()
+                    if ev in ("left", "right"):
+                        self.beep()
+                        print("   got: %s" % ev.upper())
+                        return ev
+                    if ev == "up":
+                        break
+                    time.sleep(TICK)
+            if ev == "up":
+                self.beep()
+                print("   (replay)")
+                name = line
+                continue
             print("   (no answer in %d s)" % TIMEOUT)
+            tries += 1
+            name = hint
         return None
+
+    # ---- cards ------------------------------------------------------
+    def move(self, stage, what):
+        print("\n== %s" % what)
+        self.p.goto(stage)
 
     def go_home(self):
         if self.p.stage != "home":
             self.p.goto("home")
 
+    # ---- one round ---------------------------------------------------
     def round(self):
+        try:
+            self._round()
+        except Reset:
+            self.snd.stop()
+            print("\n== reset (DOWN held %d s): cards go home" % RESET_HOLD)
+            self.snd.say(lines.BEEP)
+            self.go_home()
+
+    def _round(self):
         self.go_home()
         self.say("welcome")
         a1 = self.ask("q1")
@@ -87,18 +163,12 @@ class Show:
         path = lines.path_of(a1, a2)
         self.p.branch = lines.branch_of(path)
         print("\n== path %s -> branch %s" % (path, self.p.branch.upper()))
-        self.say("sum_" + path)
-        print("\n== reveal 1: fan")
-        self.p.goto("1")
-        time.sleep(PAUSE)
-        print("\n== reveal 2: gimmick out and flip")
-        self.say("r2_" + path)
-        self.p.goto("2a")
-        time.sleep(PAUSE)
-        print("\n== reveal 3: blanks spread and flip")
-        self.say("r3_" + path)
-        self.p.goto("3a")
-        time.sleep(THANKS_AFTER)
+        self.say("sum_" + path, motion=lambda: self.move("1", "reveal 1: fan"))
+        self.sleep(PAUSE)
+        self.say("r2_" + path, motion=lambda: self.move("2a", "reveal 2: gimmick out and flip"))
+        self.sleep(PAUSE)
+        self.say("r3_" + path, motion=lambda: self.move("3a", "reveal 3: blanks spread and flip"))
+        self.sleep(THANKS_AFTER)
         self.say("thanks")
         print("\n== done. Type home when you have looked.")
 

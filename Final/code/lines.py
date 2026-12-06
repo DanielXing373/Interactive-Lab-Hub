@@ -4,9 +4,12 @@ render_sounds.py on the Pi to remake the WAV files.
 
   |   a short pause (about 0.25 s): put it where a comma alone sounds rushed,
       e.g. before naming one exact card, or between two thoughts.
+  ^   the cards start moving HERE, while the line keeps playing (summary and
+      reveal lines only). Move it to change when the motion starts. A line
+      without ^ finishes before its motion starts.
 
 Each line has an id (the WAV file name) and its text. The same text (without
-the | marks, see text()) can later be shown as a subtitle on a screen.
+the | and ^ marks, see text()) can later be shown as a subtitle on a screen.
 
 The four paths (Q1 -> Q2 -> what the audience ends up with):
   red   -> hearts             path pick_h
@@ -15,6 +18,8 @@ The four paths (Q1 -> Q2 -> what the audience ends up with):
   black -> remove diamonds    path left_h   (left with hearts)
 Lines that differ per path end in the path name, e.g. r2_left_d.
 """
+
+import re
 
 PATHS = ("pick_h", "pick_d", "left_h", "left_d")
 
@@ -44,26 +49,26 @@ LINES = {
 
     # ---- the choice, said back before the reveals ---------------------
     # a pause before the exact card, none inside a list of removed cards
-    "sum_pick_h": "So you have chosen, | the red Queen of Hearts.",
-    "sum_pick_d": "So you have chosen, | the red Queen of Diamonds.",
+    "sum_pick_h": "So you have chosen, | ^ the red Queen of Hearts.",
+    "sum_pick_d": "So you have chosen, | ^ the red Queen of Diamonds.",
     "sum_left_d": "So you removed the black queens and the Queen of Hearts. | "
-                  "We are left with, | the Queen of Diamonds.",
+                  "We are left with, | ^ the Queen of Diamonds.",
     "sum_left_h": "So you removed the black queens and the Queen of Diamonds. | "
-                  "We are left with, | the Queen of Hearts.",
+                  "We are left with, | ^ the Queen of Hearts.",
 
-    # ---- reveal 1 (fan): no line --------------------------------------
+    # ---- reveal 1 (fan): no line of its own, it opens on the ^ above ----
 
-    # ---- reveal 2 (gimmick out + flip), said before the motion ---------
-    "r2_pick_h": "I knew you would pick, | the Queen of Hearts. | That is why this card has a red back.",
-    "r2_pick_d": "I knew you would pick, | the Queen of Diamonds. | That is why this card has a red back.",
-    "r2_left_d": "I knew we would be left with, | the Queen of Diamonds. | That is why this card has a red back.",
-    "r2_left_h": "I knew we would be left with, | the Queen of Hearts. | That is why this card has a red back.",
+    # ---- reveal 2 (gimmick out + flip), starts at the ^ ------------------
+    "r2_pick_h": "I knew you would pick, | the Queen of Hearts. | ^ That is why this card has a red back.",
+    "r2_pick_d": "I knew you would pick, | the Queen of Diamonds. | ^ That is why this card has a red back.",
+    "r2_left_d": "I knew we would be left with, | the Queen of Diamonds. | ^ That is why this card has a red back.",
+    "r2_left_h": "I knew we would be left with, | the Queen of Hearts. | ^ That is why this card has a red back.",
 
-    # ---- reveal 3 (blanks), said before the motion ---------------------
-    "r3_pick_h": "I knew you would pick, | hearts. | So the other cards have been blank, from the very beginning.",
-    "r3_pick_d": "I knew you would pick, | diamonds. | So the other cards have been blank, from the very beginning.",
-    "r3_left_d": "I knew we would be left with, | diamonds. | So the other cards have been blank, from the very beginning.",
-    "r3_left_h": "I knew we would be left with, | hearts. | So the other cards have been blank, from the very beginning.",
+    # ---- reveal 3 (blanks spread + flip), starts at the ^ ----------------
+    "r3_pick_h": "I knew you would pick, | the Queen of Hearts. | ^ So the other cards have been blank, from the very beginning.",
+    "r3_pick_d": "I knew you would pick, | the Queen of Diamonds. | ^ So the other cards have been blank, from the very beginning.",
+    "r3_left_d": "I knew we would be left with, | the Queen of Diamonds. | ^ So the other cards have been blank, from the very beginning.",
+    "r3_left_h": "I knew we would be left with, | the Queen of Hearts. | ^ So the other cards have been blank, from the very beginning.",
 
     # ---- end -----------------------------------------------------------
     "thanks":    "Thank you for playing!",
@@ -74,8 +79,8 @@ BEEP = "beep"            # short tone played on every accepted push
 
 
 def text(name):
-    """The line as plain text (pause marks removed), e.g. for subtitles."""
-    return " ".join(p.strip() for p in LINES[name].split("|") if p.strip())
+    """The line as plain text (| and ^ removed), e.g. for subtitles."""
+    return " ".join(p.strip() for p in re.split(r"[|^]", LINES[name]) if p.strip())
 
 
 def path_of(q1, q2):

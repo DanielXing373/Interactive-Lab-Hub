@@ -12,10 +12,14 @@ Every file is scaled so its loudest point is just under full volume, and
 gets a short silence in front so USB speakers do not cut off the first word.
 A "|" in a line is a short pause (PAUSE_S): the parts are spoken separately
 and joined with silence, because a comma alone is often too short.
+A "^" marks where the card motion starts while the line is still playing; its
+time (in seconds from the start of the file) is saved in sounds/cues.json.
 """
 
 import array
+import json
 import math
+import re
 import os
 import subprocess
 import sys
@@ -81,26 +85,42 @@ def speak(text, slow, tmp):
     return rate, s
 
 
-def join(parts, rate):
-    """Parts (sample arrays) joined with PAUSE_S of silence between them."""
-    out = array.array("h")
-    for i, s in enumerate(parts):
-        if i:
-            out.extend(array.array("h", [0]) * int(PAUSE_S * rate))
-        out.extend(s)
-    return out
-
-
 def render(name, text, slow):
+    """Returns (seconds, cue): cue = seconds from the file start where "^" is, or None."""
     tmp = os.path.join(OUT, name + ".raw.wav")
-    rate, parts = RATE, []
-    for piece in text.split("|"):
-        if piece.strip():
-            rate, s = speak(piece.strip(), slow, tmp)
-            parts.append(s)
-    s = join(parts, rate)
-    write(os.path.join(OUT, name + ".wav"), rate, finish(rate, s))
-    return len(s) / rate
+    rate, out = RATE, array.array("h")
+    pause, cue_here, cue = 0.0, False, None
+    for tok in re.split(r"(\||\^)", text):
+        if tok == "|":
+            pause += PAUSE_S
+        elif tok == "^":
+            cue_here = True
+        elif tok.strip():
+            rate, s = speak(tok.strip(), slow, tmp)
+            if len(out):
+                out.extend(array.array("h", [0]) * int(pause * rate))
+            if cue_here:
+                cue = LEAD_S + len(out) / rate
+            out.extend(s)
+            pause, cue_here = 0.0, False
+    write(os.path.join(OUT, name + ".wav"), rate, finish(rate, out))
+    return len(out) / rate, cue
+
+
+def save_cues(new):
+    path = os.path.join(OUT, "cues.json")
+    try:
+        with open(path) as f:
+            cues = json.load(f)
+    except (OSError, ValueError):
+        cues = {}
+    for k, v in new.items():
+        if v is None:
+            cues.pop(k, None)
+        else:
+            cues[k] = round(v, 2)
+    with open(path, "w") as f:
+        json.dump(cues, f, indent=2, sort_keys=True)
 
 
 def main():
@@ -123,9 +143,12 @@ def main():
     for n in names:
         if n not in lines.LINES:
             sys.exit("no line called %s (see lines.py)" % n)
+    cues = {}
     for n in names:
-        secs = render(n, lines.LINES[n], slow)
-        print("  %-14s %4.1f s  %s" % (n, secs, lines.text(n)))
+        secs, cues[n] = render(n, lines.LINES[n], slow)
+        mark = "" if cues[n] is None else "  (motion at %.1f s)" % cues[n]
+        print("  %-14s %4.1f s  %s%s" % (n, secs, lines.text(n), mark))
+    save_cues(cues)
     beep(os.path.join(OUT, lines.BEEP + ".wav"))
     print("  %-14s  0.1 s  (tone)" % lines.BEEP)
     print("Done: %d files in %s" % (len(names) + 1, OUT))
