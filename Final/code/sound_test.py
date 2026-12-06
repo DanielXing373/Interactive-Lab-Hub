@@ -22,7 +22,7 @@ import sound
 
 def show(names):
     for i, n in enumerate(names, 1):
-        print("  %2d %-14s %s" % (i, n, lines.LINES[n]))
+        print("  %2d %-14s %s" % (i, n, lines.text(n)))
 
 
 def main():
@@ -42,12 +42,12 @@ def main():
                 s.say(lines.BEEP)
             elif c == "all":
                 for n in names:
-                    print("  %s" % lines.LINES[n])
+                    print("  %s" % lines.text(n))
                     s.say(n)
                     time.sleep(1)
             elif c.isdigit() and 1 <= int(c) <= len(names):
                 n = names[int(c) - 1]
-                print("  %s" % lines.LINES[n])
+                print("  %s" % lines.text(n))
                 s.say(n)
             elif c:
                 print("  type a number, all, b, l or q")

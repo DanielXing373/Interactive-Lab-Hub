@@ -10,6 +10,8 @@ Run it on the Pi after changing any line. Takes about a second per line.
 Voice: Piper (same as Lab 3), en_US-lessac-medium, from Lab 3/voices.
 Every file is scaled so its loudest point is just under full volume, and
 gets a short silence in front so USB speakers do not cut off the first word.
+A "|" in a line is a short pause (PAUSE_S): the parts are spoken separately
+and joined with silence, because a comma alone is often too short.
 """
 
 import array
@@ -28,6 +30,7 @@ VOICE = "en_US-lessac-medium"
 SLOW = 1.3          # Piper length scale: > 1 = slower
 PEAK = 0.95         # loudest sample after scaling (1.0 = full scale)
 LEAD_S = 0.15       # silence in front of every file
+PAUSE_S = 0.35      # silence for each "|" in a line
 RATE = 22050        # Piper medium voices are 22050 Hz, 16 bit, mono
 
 
@@ -65,14 +68,34 @@ def beep(path):
     write(path, RATE, finish(RATE, s))
 
 
-def render(name, text, slow):
-    tmp = os.path.join(OUT, name + ".raw.wav")
+def speak(text, slow, tmp):
     cmd = [sys.executable, "-m", "piper", "--model", VOICE, "--data-dir", VOICES,
            "--length-scale", str(slow), "--output-file", tmp, "--", text]
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL)
     rate, s = read(tmp)
-    write(os.path.join(OUT, name + ".wav"), rate, finish(rate, s))
     os.remove(tmp)
+    return rate, s
+
+
+def join(parts, rate):
+    """Parts (sample arrays) joined with PAUSE_S of silence between them."""
+    out = array.array("h")
+    for i, s in enumerate(parts):
+        if i:
+            out.extend(array.array("h", [0]) * int(PAUSE_S * rate))
+        out.extend(s)
+    return out
+
+
+def render(name, text, slow):
+    tmp = os.path.join(OUT, name + ".raw.wav")
+    rate, parts = RATE, []
+    for piece in text.split("|"):
+        if piece.strip():
+            rate, s = speak(piece.strip(), slow, tmp)
+            parts.append(s)
+    s = join(parts, rate)
+    write(os.path.join(OUT, name + ".wav"), rate, finish(rate, s))
     return len(s) / rate
 
 
@@ -98,7 +121,7 @@ def main():
             sys.exit("no line called %s (see lines.py)" % n)
     for n in names:
         secs = render(n, lines.LINES[n], slow)
-        print("  %-14s %4.1f s  %s" % (n, secs, lines.LINES[n]))
+        print("  %-14s %4.1f s  %s" % (n, secs, lines.text(n)))
     beep(os.path.join(OUT, lines.BEEP + ".wav"))
     print("  %-14s  0.1 s  (tone)" % lines.BEEP)
     print("Done: %d files in %s" % (len(names) + 1, OUT))
