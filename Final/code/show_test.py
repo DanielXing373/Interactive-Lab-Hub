@@ -21,9 +21,10 @@ A round:
   3. the choice is said back; the fan (reveal 1) opens at the ^ in that line
   4. 2 s, reveal 2 line; the gimmick moves at its ^
   5. 2 s, reveal 3 line; the blanks move at its ^
-  6. 3 s, thanks. The cards stay out until you type home.
+  6. 3 s, thanks. The cards stay out 5 s more, then go home by themselves.
 
-DOWN held for 3 s, any time in a round: reset (sound stops, cards go home).
+DOWN held for 3 s, any time in a round (the 5 s finale too): reset now
+(sound stops, cards go home).
 A motion that is already running finishes first, so keep holding.
 
 Ctrl+C stops at once (sound too); then type home (or q).
@@ -42,6 +43,7 @@ TRIES = 3         # silent tries before giving up
 PAUSE = 2.0       # s between reveals
 THANKS_AFTER = 3.0
 RESET_HOLD = 3.0  # s holding DOWN to reset
+FINALE_HOLD = 5.0   # s the finished reveal stays out before going home by itself
 TICK = 0.02
 
 QUESTIONS = {     # question -> (line, hint line)
@@ -170,7 +172,10 @@ class Show:
         self.say("r3_" + path, motion=lambda: self.move("3a", "reveal 3: blanks spread and flip"))
         self.sleep(THANKS_AFTER)
         self.say("thanks")
-        print("\n== done. Type home when you have looked.")
+        print("\n== finale: cards stay out %d s, then go home (hold DOWN to go now)" % FINALE_HOLD)
+        self.sleep(FINALE_HOLD)
+        print("\n== going home")
+        self.go_home()
 
     def close(self):
         self.snd.stop()
