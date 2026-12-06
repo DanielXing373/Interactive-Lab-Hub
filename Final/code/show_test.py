@@ -2,12 +2,14 @@
 """
 Show test with sound: the two joystick choices pick the path, then the cards
 do the three reveals, in step with the lines.
-Home and quitting are typed in the terminal.
 
   python show_test.py
 
-Terminal commands (type, then Enter):
-  go      start a round (welcome, Q1, Q2, the three reveals, thanks)
+Between rounds it waits at home. PRESS the stick in (like a button) to start
+a round; after the round it comes back and waits again.
+
+Terminal commands while waiting (type, then Enter):
+  go      start a round, same as pressing the stick
   home    all cards back to the stack
   q       quit (goes home first, then all servos go limp)
 
@@ -31,6 +33,8 @@ Ctrl+C stops at once (sound too); then type home (or q).
 Uses the poses saved by poses.py and the sounds made by render_sounds.py.
 """
 
+import select
+import sys
 import time
 import rig
 import poses
@@ -177,6 +181,30 @@ class Show:
         print("\n== going home")
         self.go_home()
 
+    # ---- waiting between rounds -------------------------------------
+    def typed(self):
+        """A line typed in the terminal, or None if nothing is waiting.
+        (End of input counts as 'q'.)"""
+        if not select.select([sys.stdin], [], [], 0)[0]:
+            return None
+        line = sys.stdin.readline()
+        return line.strip().lower() if line else "q"
+
+    def wait_start(self):
+        """Wait at home for the stick to be PRESSED in, or a typed command.
+        Returns 'go', 'home', 'q' or other typed text."""
+        print("\n== waiting (%s): PRESS the stick to start, or type go / home / q"
+              % self.p.name(self.p.stage).split(" ")[0])
+        while True:
+            if self.stick.poll() == "button":
+                self.snd.say(lines.BEEP)
+                print("   stick pressed: start")
+                return "go"
+            line = self.typed()
+            if line is not None:
+                return line
+            time.sleep(TICK)
+
     def close(self):
         self.snd.stop()
         self.r.release_all()
@@ -192,7 +220,7 @@ def main():
         show.p.goto("home")
         while True:
             try:
-                line = input("\nshow (%s)> " % show.p.name(show.p.stage).split(" ")[0]).strip().lower()
+                line = show.wait_start()
                 if line == "q":
                     break
                 if line == "home":
@@ -203,7 +231,7 @@ def main():
                     print("  type go, home or q")
             except KeyboardInterrupt:
                 show.snd.stop()
-                print("\n  stopped. Servos still hold. Type home (or q).")
+                print("\n  stopped. Servos still hold. Type home, go or q.")
         show.go_home()
     except EOFError:
         print()
