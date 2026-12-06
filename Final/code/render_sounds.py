@@ -30,7 +30,7 @@ VOICE = "en_US-lessac-medium"
 SLOW = 1.3          # Piper length scale: > 1 = slower
 PEAK = 0.95         # loudest sample after scaling (1.0 = full scale)
 LEAD_S = 0.15       # silence in front of every file
-PAUSE_S = 0.35      # silence for each "|" in a line
+PAUSE_S = 0.25      # silence for each "|" in a line
 RATE = 22050        # Piper medium voices are 22050 Hz, 16 bit, mono
 
 
@@ -58,13 +58,17 @@ def finish(rate, s):
 
 
 def beep(path):
-    """880 Hz, 0.12 s, soft start and end so it does not click."""
-    n = int(0.12 * RATE)
-    fade = int(0.01 * RATE)
+    """Confirm tone: 440 Hz (an octave below the old 880), 0.18 s. Fast attack,
+    then it dies away like a struck note instead of a flat electronic beep;
+    a little of the next octave up makes it rounder."""
+    n = int(0.18 * RATE)
+    attack = int(0.005 * RATE)
     s = array.array("h")
     for i in range(n):
-        env = min(1.0, i / fade, (n - 1 - i) / fade)
-        s.append(int(32767 * env * math.sin(2 * math.pi * 880 * i / RATE)))
+        t = i / RATE
+        env = min(1.0, i / attack) * math.exp(-t / 0.05) * min(1.0, (n - 1 - i) / attack)
+        w = math.sin(2 * math.pi * 440 * t) + 0.3 * math.sin(2 * math.pi * 880 * t)
+        s.append(int(25000 * env * w))
     write(path, RATE, finish(RATE, s))
 
 

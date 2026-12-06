@@ -2,7 +2,7 @@
 Everything the show says, in one place. Edit the text freely, then run
 render_sounds.py on the Pi to remake the WAV files.
 
-  |   a short pause (about 0.35 s): put it where a comma alone sounds rushed,
+  |   a short pause (about 0.25 s): put it where a comma alone sounds rushed,
       e.g. before naming one exact card, or between two thoughts.
 
 Each line has an id (the WAV file name) and its text. The same text (without
