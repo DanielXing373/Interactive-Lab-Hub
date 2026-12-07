@@ -5,11 +5,11 @@ do the three reveals, in step with the lines.
 
   python show_test.py
 
-Between rounds it waits at home. PRESS the stick in (like a button) to start
-a round; after the round it comes back and waits again.
+Between rounds it waits at home. Push the stick DOWN to start a round; after
+the round it comes back and waits again.
 
 Terminal commands while waiting (type, then Enter):
-  go      start a round, same as pressing the stick
+  go      start a round, same as pushing DOWN
   home    all cards back to the stack
   q       quit (goes home first, then all servos go limp)
 
@@ -25,9 +25,10 @@ A round:
   5. 2 s, reveal 3 line; the blanks move at its ^
   6. 3 s, thanks. The cards stay out 5 s more, then go home by themselves.
 
-DOWN held for 3 s, any time in a round (the 5 s finale too): reset now
-(sound stops, cards go home).
+The stick PRESSED in and held for 3 s, any time in a round (the 5 s finale
+too): reset now (sound stops, cards go home).
 A motion that is already running finishes first, so keep holding.
+DOWN does nothing during a round.
 
 Ctrl+C stops at once (sound too); then type home (or q).
 Uses the poses saved by poses.py and the sounds made by render_sounds.py.
@@ -46,7 +47,7 @@ TIMEOUT = 15      # s to answer, counted from the end of the question
 TRIES = 3         # silent tries before giving up
 PAUSE = 2.0       # s between reveals
 THANKS_AFTER = 3.0
-RESET_HOLD = 3.0  # s holding DOWN to reset
+RESET_HOLD = 3.0  # s holding the stick pressed in to reset
 FINALE_HOLD = 5.0   # s the finished reveal stays out before going home by itself
 TICK = 0.02
 
@@ -71,9 +72,9 @@ class Show:
     # ---- joystick, read all the time between motions ------------------
     def check(self):
         """Read the stick once. Returns a new push, if any; raises Reset
-        once DOWN has been held for RESET_HOLD."""
+        once the stick has been held pressed in for RESET_HOLD."""
         ev = self.stick.poll()
-        if self.stick.held("down") >= RESET_HOLD:
+        if self.stick.held("button") >= RESET_HOLD:
             raise Reset()
         return ev
 
@@ -151,7 +152,7 @@ class Show:
             self._round()
         except Reset:
             self.snd.stop()
-            print("\n== reset (DOWN held %d s): cards go home" % RESET_HOLD)
+            print("\n== reset (stick pressed %d s): cards go home" % RESET_HOLD)
             self.snd.say(lines.BEEP)
             self.go_home()
 
@@ -176,7 +177,7 @@ class Show:
         self.say("r3_" + path, motion=lambda: self.move("3a", "reveal 3: blanks spread and flip"))
         self.sleep(THANKS_AFTER)
         self.say("thanks")
-        print("\n== finale: cards stay out %d s, then go home (hold DOWN to go now)" % FINALE_HOLD)
+        print("\n== finale: cards stay out %d s, then go home (hold the stick pressed to go now)" % FINALE_HOLD)
         self.sleep(FINALE_HOLD)
         print("\n== going home")
         self.go_home()
@@ -191,14 +192,14 @@ class Show:
         return line.strip().lower() if line else "q"
 
     def wait_start(self):
-        """Wait at home for the stick to be PRESSED in, or a typed command.
+        """Wait at home for a DOWN push, or a typed command.
         Returns 'go', 'home', 'q' or other typed text."""
-        print("\n== waiting (%s): PRESS the stick to start, or type go / home / q"
+        print("\n== waiting (%s): push the stick DOWN to start, or type go / home / q"
               % self.p.name(self.p.stage).split(" ")[0])
         while True:
-            if self.stick.poll() == "button":
+            if self.stick.poll() == "down":
                 self.snd.say(lines.BEEP)
-                print("   stick pressed: start")
+                print("   DOWN: start")
                 return "go"
             line = self.typed()
             if line is not None:

@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>B'Wave box sheet (18 x 14 cm)</title>
+<style>
+  /* A4 landscape page; the 180 x 140 mm sheet is drawn at real size in the middle.
+     Print at 100 % / "Actual size", then cut along the dashed outer line. */
+  @page { size: A4 landscape; margin: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 297mm; height: 210mm; }
+  body { font-family: "Segoe UI", Arial, Helvetica, sans-serif; color: #111;
+         -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+
+  .cutnote { position: absolute; left: 58.5mm; top: 27mm; font-size: 3mm; color: #999; }
+  .sheet { position: absolute; left: 58.5mm; top: 35mm; width: 180mm; height: 140mm;
+           border: 0.3mm dashed #999; }
+  .box { position: absolute; }
+  .zone { border: none; color: transparent; font-size: 2.8mm;   /* spots for the Pi and joystick: not printed */
+          display: flex; align-items: center; justify-content: center; }
+  .red { color: #c8102e; }
+
+  /* title, bottom left (the Pi's cables go off to the top right) */
+  .title { left: 2mm; top: 63mm; width: 66mm; height: 74mm; text-align: center;
+           display: flex; flex-direction: column; justify-content: center; }
+  .title h1 { font-size: 9mm; line-height: 1; white-space: nowrap; }
+  .title .name { font-size: 4.4mm; margin-top: 2mm; }
+  .suits { display: grid; grid-template-columns: 1fr 1fr; row-gap: 2mm; margin-top: 6mm;
+           font-size: 3.8mm; font-weight: 600; white-space: nowrap; text-align: left; padding-left: 9mm; }
+  .suits span { font-size: 5mm; display: inline-block; width: 6.5mm; vertical-align: -0.5mm; }
+  .foot { left: 3mm; top: 133mm; width: 66mm; font-size: 2.8mm; color: #666; }
+
+  /* joystick labels */
+  .dir { text-align: center; line-height: 1.2; }
+  .dir b { display: block; font-size: 4.4mm; letter-spacing: 0.2mm; white-space: nowrap; }
+  .dir i { display: block; font-style: normal; font-size: 3.6mm; }
+  .dir small { display: block; font-size: 3.2mm; color: #444; margin-top: 0.5mm; white-space: nowrap; }
+</style>
+</head>
+<body>
+  <div class="cutnote">Cut along the dashed line (18 x 14 cm). Print at 100 % / Actual size. Top edge = back of the box, bottom edge = audience side.</div>
+
+  <div class="sheet">
+    <!-- Raspberry Pi spot (left empty) -->
+    <div class="box zone" style="left:0; top:0; width:120mm; height:60mm;">Pi</div>
+
+    <!-- title, bottom left -->
+    <div class="box title">
+      <h1>B'Wave by Pi</h1>
+      <div class="name">Daniel Xing</div>
+      <div class="suits">
+        <div><span class="red">&#9829;</span>Hearts</div>
+        <div><span>&#9824;</span>Spades</div>
+        <div><span>&#9827;</span>Clubs</div>
+        <div><span class="red">&#9830;</span>Diamonds</div>
+      </div>
+    </div>
+
+    <div class="box foot">* Press and hold the stick for 3s to reset.</div>
+
+    <!-- joystick, bottom right, labels all around -->
+    <div class="box dir" style="left:95mm; top:68mm; width:60mm;">
+      <b>&#9650; UP</b><i>hear the question again</i>
+    </div>
+    <div class="box zone" style="left:95mm; top:85mm; width:60mm; height:30mm;">joystick</div>
+    <div class="box dir" style="left:95mm; top:117mm; width:60mm;">
+      <b>&#9660; DOWN</b><i>start</i>
+    </div>
+    <div class="box dir" style="left:70mm; top:90mm; width:24mm;">
+      <b>&#9664; LEFT</b><i>option A</i><small>e.g. <span class="red">RED</span></small>
+    </div>
+    <div class="box dir" style="left:156mm; top:90mm; width:23mm;">
+      <b>RIGHT &#9654;</b><i>option B</i><small>e.g. BLACK</small>
+    </div>
+  </div>
+</body>
+</html>

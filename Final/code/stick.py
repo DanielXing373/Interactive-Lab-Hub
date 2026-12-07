@@ -43,6 +43,7 @@ class Stick:
         self.pushed = None       # direction of the push in progress
         self.since = 0.0         # when that push started
         self.last_b = 1
+        self.b_since = 0.0       # when the button went down
 
     def poll(self):
         """Read once. Returns 'left' / 'right' / 'up' / 'down' / 'button' at the
@@ -55,6 +56,7 @@ class Stick:
             self.last_b = b
             if b == 0:
                 ev = "button"
+                self.b_since = time.time()
         dh, dv = h - MIDDLE, v - MIDDLE
         if abs(dh) < BACK and abs(dv) < BACK:
             self.armed = True
@@ -68,8 +70,10 @@ class Stick:
         return ev
 
     def held(self, direction):
-        """Seconds the stick has been held out in this direction (0 if not).
-        Only as fresh as the last poll()."""
+        """Seconds the stick has been held out in this direction, or the button
+        held in for direction 'button' (0 if not). Only as fresh as the last poll()."""
+        if direction == "button":
+            return time.time() - self.b_since if self.last_b == 0 else 0.0
         return time.time() - self.since if self.pushed == direction else 0.0
 
     def flush(self):
