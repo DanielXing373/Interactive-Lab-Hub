@@ -3,12 +3,17 @@
 Show test with sound: the two joystick choices pick the path, then the cards
 do the three reveals, in step with the lines.
 
-  python show_test.py
+  python show_test.py          by hand over SSH (asks for Enter first)
+  python show_test.py --auto   on its own at boot (bwave.service): no Enter,
+                               no typing; two beeps when the cards are home
 
-Between rounds it waits at home. Push the stick DOWN, or press it in, to start
-a round; after the round it comes back and waits again.
+Between rounds it waits at home. Push the stick DOWN, or press it in and let
+go, to start a round; after the round it comes back and waits again.
+Waiting at home, the stick pressed in and held for 10 s: two beeps, cards go
+home, servos go limp and (with --auto) the Pi shuts down. Unplug it once the
+green light has stopped blinking.
 
-Terminal commands while waiting (type, then Enter):
+Terminal commands while waiting (type, then Enter; not with --auto):
   go      start a round, same as DOWN / pressing the stick
   home    all cards back to the stack
   q       quit (goes home first, then all servos go limp)
@@ -39,6 +44,8 @@ Uses the poses saved by poses.py and the sounds made by render_sounds.py.
 """
 
 import select
+import signal
+import subprocess
 import sys
 import time
 import rig
@@ -56,6 +63,9 @@ FINALE_HOLD = 5.0   # s the finished reveal stays out before going home by itsel
 ANSWER_EARLY = 0.2  # s before a question's ^ that left / right start to count. The ^ sits
                     # after a "|" pause (0.25 s), so 0.2 s opens inside that silence: right
                     # after the sentence before it, never in the middle of a word
+SHUTDOWN_HOLD = 10.0  # s holding the stick pressed in, at home, to power off. Much longer
+                      # than the 3 s reset, so nobody does it by accident while playing
+USB_WAIT = 30         # s to wait at boot for the USB speaker to show up
 TICK = 0.02
 
 QUESTIONS = {     # question -> (line, hint line)
@@ -70,7 +80,8 @@ class Reset(Exception):
 
 
 class Show:
-    def __init__(self):
+    def __init__(self, auto=False):
+        self.auto = auto          # started at boot: no terminal to type in
         self.r = rig.Rig()
         self.p = poses.Poses(self.r)
         self.stick = stick.Stick()
@@ -101,6 +112,19 @@ class Show:
         while time.time() < end:
             self.check()
             time.sleep(TICK)
+
+    def two_beeps(self):
+        self.snd.say(lines.BEEP)
+        time.sleep(0.15)
+        self.snd.say(lines.BEEP)
+
+    def wait_speaker(self):
+        """At boot the USB speaker can show up a little after this starts."""
+        end = time.time() + USB_WAIT
+        while not self.snd.dev and not self.snd.dry and time.time() < end:
+            time.sleep(1)
+            self.snd.dev = sound.find_usb()
+        print("speaker: %s" % (self.snd.dev or "default (no USB card found!)"))
 
     def beep(self):
         self.snd.play(lines.BEEP)
@@ -220,26 +244,41 @@ class Show:
     # ---- waiting between rounds -------------------------------------
     def typed(self):
         """A line typed in the terminal, or None if nothing is waiting.
-        (End of input counts as 'q'.)"""
+        (End of input counts as 'q'.) Always None with --auto."""
+        if self.auto:
+            return None
         if not select.select([sys.stdin], [], [], 0)[0]:
             return None
         line = sys.stdin.readline()
         return line.strip().lower() if line else "q"
 
     def wait_start(self):
-        """Wait at home for a DOWN push or a press, or a typed command.
-        Returns 'go', 'home', 'q' or other typed text."""
+        """Wait at home for a DOWN push, a press (starts when let go), or a
+        typed command. Returns 'go', 'off' (held SHUTDOWN_HOLD s), 'home',
+        'q' or other typed text."""
         print("\n== waiting (%s): push the stick DOWN or press it to start, "
-              "or type go / home / q" % self.p.name(self.p.stage).split(" ")[0])
+              "hold it pressed %d s to power off%s"
+              % (self.p.name(self.p.stage).split(" ")[0], SHUTDOWN_HOLD,
+                 "" if self.auto else ", or type go / home / q"))
         self.start_press = None
+        pressed = None                         # b_since of a press not let go yet
         while True:
             ev = self.stick.poll()
-            if ev in ("down", "button"):
-                if ev == "button":             # this press must not count as a reset
-                    self.start_press = self.stick.b_since
+            if ev == "down":
                 self.snd.say(lines.BEEP)
-                print("   %s: start" % ("pressed" if ev == "button" else "DOWN"))
+                print("   DOWN: start")
                 return "go"
+            if ev == "button":
+                pressed = self.stick.b_since
+            if pressed is not None:
+                if self.stick.last_b != 0:     # let go: start
+                    self.start_press = pressed
+                    self.snd.say(lines.BEEP)
+                    print("   pressed: start")
+                    return "go"
+                if time.time() - pressed >= SHUTDOWN_HOLD:
+                    print("   held %d s: power off" % SHUTDOWN_HOLD)
+                    return "off"
             line = self.typed()
             if line is not None:
                 return line
@@ -251,18 +290,38 @@ class Show:
         self.r.close()
 
 
+def _stopped(signum, frame):
+    """systemctl stop (or the system shutting down) sends SIGTERM."""
+    raise SystemExit("stopped by SIGTERM")
+
+
 def main():
-    show = Show()
-    print(__doc__.split("Terminal commands")[1].join(["Terminal commands", ""]))
-    print("speaker: %s" % (show.snd.dev or "default (no USB card found!)"))
+    auto = "--auto" in sys.argv[1:]
+    show = Show(auto)
+    signal.signal(signal.SIGTERM, _stopped)
+    off = False
+    if not auto:
+        print(__doc__.split("Terminal commands")[1].join(["Terminal commands", ""]))
+    show.wait_speaker()
     try:
-        input("All servos go to the stack pose, one at a time. Hands clear, then Enter... ")
+        if auto:
+            print("All servos go to the stack pose, one at a time.")
+        else:
+            input("All servos go to the stack pose, one at a time. Hands clear, then Enter... ")
         show.p.goto("home")
+        if auto:
+            show.two_beeps()                   # ready
         while True:
             try:
                 line = show.wait_start()
                 if line == "q":
                     break
+                if line == "off":
+                    if auto:
+                        off = True
+                        break
+                    print("  (power off only with --auto; type q to quit)")
+                    continue
                 if line == "home":
                     show.p.goto("home")
                 elif line == "go":
@@ -272,12 +331,22 @@ def main():
             except KeyboardInterrupt:
                 show.snd.stop()
                 print("\n  stopped. Servos still hold. Type home, go or q.")
+        if off:
+            show.two_beeps()
         show.go_home()
     except EOFError:
         print()
+    except SystemExit:
+        print("\n== stopped: cards go home, then servos go limp")
+        show.snd.stop()
+        show.p.goto("home")            # from wherever the servos are now
+        raise
     finally:
         show.close()
         print("Released all.")
+    if off:
+        print("Shutting down. Unplug once the green light stops blinking.")
+        subprocess.run(["sudo", "-n", "shutdown", "-h", "now"])
 
 
 if __name__ == "__main__":

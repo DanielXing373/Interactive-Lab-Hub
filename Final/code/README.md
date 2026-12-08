@@ -132,3 +132,29 @@ python home.py
 2. `calibration.json` 的内容（或者直接 commit）；
 3. 每个小 motor 从 home 转到 back 是否满 180°，在多少 µs 到位；
 4. 有没有出现：Pi 重启、舵机一起抽动、某个位置嗡嗡响、臂碰撞、胶松、末端晃。
+
+## 开机自启（show_test.py --auto）
+
+插上电约 30–60 s 后，表演程序会自己启动：8 个舵机依次回 home，**响两声 beep = 可以开始**。不需要 SSH、电脑或网络。
+
+- 开始：摇杆往下推，或者按下再松开。
+- 关机：牌在 home 等待时，**按住摇杆 10 s**，会响两声，牌回 home，舵机放松，Pi 关机。等绿灯不再闪烁后再拔电。
+- 服务文件：`bwave.service`。程序崩溃后 5 s 自动重启。
+
+安装（只做一次，在 Pi 上）：
+
+```bash
+sudo cp ~/Interactive-Lab-Hub/Final/code/bwave.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now bwave
+```
+
+想用 SSH 调 `poses.py` / `calibrate.py` 时，先停掉表演，否则两个程序会同时控制舵机：
+
+```bash
+sudo systemctl stop bwave      # 牌回 home，舵机放松
+# ……调完……
+sudo systemctl start bwave
+```
+
+查看表演程序的输出：`journalctl -u bwave -f`。取消开机自启：`sudo systemctl disable --now bwave`。

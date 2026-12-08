@@ -1,0 +1,19 @@
+# Starts the B'Wave show when the Pi boots (show_test.py --auto).
+# Install / stop / logs: see "开机自启" in Final/code/README.md.
+[Unit]
+Description=B'Wave by Pi show (starts on boot)
+After=sound.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/Interactive-Lab-Hub/Final/code
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/home/pi/venv/bin/python show_test.py --auto
+# a crash (or joystick not found yet) -> try again 5 s later
+Restart=on-failure
+RestartSec=5
+# on stop, the cards go home before the servos go limp
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target
