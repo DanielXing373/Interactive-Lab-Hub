@@ -4,9 +4,12 @@ render_sounds.py on the Pi to remake the WAV files.
 
   |   a short pause (about 0.25 s): put it where a comma alone sounds rushed,
       e.g. before naming one exact card, or between two thoughts.
-  ^   the cards start moving HERE, while the line keeps playing (summary and
-      reveal lines only). Move it to change when the motion starts. A line
-      without ^ finishes before its motion starts.
+  ^   summary and reveal lines: the cards start moving HERE, while the line
+      keeps playing. A line without ^ finishes before its motion starts.
+      Question lines: answers (left / right) count from HERE on, a moment
+      early (show_test.ANSWER_EARLY); an answer cuts the question short.
+      Without ^ a question has to finish first.
+      Move the ^ to change the moment. Remake the WAVs after moving it.
 
 Each line has an id (the WAV file name) and its text. The same text (without
 the | and ^ marks, see text()) can later be shown as a subtitle on a screen.
@@ -28,24 +31,24 @@ LINES = {
     "welcome":   "Hello! | I am holding four queen cards in my arms right now. | "
                  "Among the queen cards, there are two colours: red, and black.",
     "q1":        "First, use the joystick to choose any colour you like. | "
-                 "Push left for red, or push right for black.",
-    "q1_hint":   "Push the joystick all the way. | Left for red, or right for black.",
+                 "^ Push left for red, or push right for black.",
+    "q1_hint":   "Push the joystick all the way. | ^ Left for red, or right for black.",
 
     # ---- Q2 after red: pick one red suit -----------------------------
     "q2_red":      "You have chosen red. | "
                    "Among the red queens, there are two suits: hearts, and diamonds. | "
                    "Please choose either one. | "
-                   "Push left for hearts, or push right for diamonds.",
-    "q2_red_hint": "Push the joystick all the way. | Left for hearts, or right for diamonds.",
+                   "^ Push left for hearts, or push right for diamonds.",
+    "q2_red_hint": "Push the joystick all the way. | ^ Left for hearts, or right for diamonds.",
 
     # ---- Q2 after black: remove one red suit -------------------------
     "q2_black":      "You have chosen black. | "
                      "Now imagine we remove the black queens from the deck. | "
                      "We are left with the red ones: hearts, and diamonds. | "
                      "Please remove either one. | "
-                     "Push left to remove hearts, or push right to remove diamonds.",
+                     "^ Push left to remove hearts, or push right to remove diamonds.",
     "q2_black_hint": "Push the joystick all the way. | "
-                     "Left removes hearts, or right removes diamonds.",
+                     "^ Left removes hearts, or right removes diamonds.",
 
     # ---- the choice, said back before the reveals ---------------------
     # a pause before the exact card, none inside a list of removed cards

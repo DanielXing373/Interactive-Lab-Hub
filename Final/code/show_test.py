@@ -5,18 +5,20 @@ do the three reveals, in step with the lines.
 
   python show_test.py
 
-Between rounds it waits at home. Push the stick DOWN to start a round; after
-the round it comes back and waits again.
+Between rounds it waits at home. Push the stick DOWN, or press it in, to start
+a round; after the round it comes back and waits again.
 
 Terminal commands while waiting (type, then Enter):
-  go      start a round, same as pushing DOWN
+  go      start a round, same as DOWN / pressing the stick
   home    all cards back to the stack
   q       quit (goes home first, then all servos go limp)
 
 A round:
   1. cards go home first if they are not there
   2. welcome, Q1; Q2 (red: pick a suit / black: remove a suit)
-     - left / right only count after the question has finished playing
+     - left / right count from the ^ in the question (just before "Push left
+       for ..."), ANSWER_EARLY s early; an answer stops the question at once.
+       A stick already held left / right when answers open counts too.
      - UP replays the question (any time during a question)
      - every accepted push beeps
      - 15 s without an answer: the hint plays; after 3 silent tries: bye
@@ -28,7 +30,9 @@ A round:
 The stick PRESSED in and held for 3 s, any time in a round (the 5 s finale
 too): reset now (sound stops, cards go home).
 A motion that is already running finishes first, so keep holding.
-DOWN does nothing during a round.
+The press that started the round never counts as a reset, however long it is
+held: the stick has to be let go and pressed again.
+DOWN and short presses do nothing during a round.
 
 Ctrl+C stops at once (sound too); then type home (or q).
 Uses the poses saved by poses.py and the sounds made by render_sounds.py.
@@ -49,6 +53,9 @@ PAUSE = 2.0       # s between reveals
 THANKS_AFTER = 3.0
 RESET_HOLD = 3.0  # s holding the stick pressed in to reset
 FINALE_HOLD = 5.0   # s the finished reveal stays out before going home by itself
+ANSWER_EARLY = 0.2  # s before a question's ^ that left / right start to count. The ^ sits
+                    # after a "|" pause (0.25 s), so 0.2 s opens inside that silence: right
+                    # after the sentence before it, never in the middle of a word
 TICK = 0.02
 
 QUESTIONS = {     # question -> (line, hint line)
@@ -59,7 +66,7 @@ QUESTIONS = {     # question -> (line, hint line)
 
 
 class Reset(Exception):
-    """DOWN was held long enough: abandon the round."""
+    """The stick was held pressed in long enough: abandon the round."""
 
 
 class Show:
@@ -68,15 +75,26 @@ class Show:
         self.p = poses.Poses(self.r)
         self.stick = stick.Stick()
         self.snd = sound.Sound()
+        self.start_press = None   # b_since of the press that started the round
 
     # ---- joystick, read all the time between motions ------------------
     def check(self):
         """Read the stick once. Returns a new push, if any; raises Reset
-        once the stick has been held pressed in for RESET_HOLD."""
+        once the stick has been held pressed in for RESET_HOLD (not the
+        press that started the round)."""
         ev = self.stick.poll()
-        if self.stick.held("button") >= RESET_HOLD:
+        if (self.stick.held("button") >= RESET_HOLD
+                and self.stick.b_since != self.start_press):
             raise Reset()
         return ev
+
+    def holding(self, since):
+        """'left' / 'right' if the stick is being held out that way now, by a push
+        that started after `since` (so a stick still held from the last answer
+        does not answer the next question by itself)."""
+        if self.stick.pushed in ("left", "right") and self.stick.since >= since:
+            return self.stick.pushed
+        return None
 
     def sleep(self, secs):
         end = time.time() + secs
@@ -92,30 +110,47 @@ class Show:
 
     def say(self, name, motion=None, ask=False):
         """Play a line. motion (a function) starts at the line's ^ cue, or after
-        the line if it has none. With ask=True an UP push during the line
-        returns 'up' at once (the caller replays). Other pushes are ignored."""
+        the line if it has none.
+        With ask=True (a question): UP returns 'up' at once (the caller replays);
+        from ANSWER_EARLY s before the ^ on, left / right return at once too
+        (and a stick already held out counts). Without a ^ only UP counts."""
         print('   "%s"' % lines.text(name))
         self.snd.play(name)
-        cue = self.snd.cue(name) if motion else None
+        began = time.time()
+        cue = self.snd.cue(name) if (motion or ask) else None
+        opened = False
         while self.snd.playing():
-            if motion and cue is not None and self.snd.elapsed() >= cue:
+            at = self.snd.elapsed()
+            if motion and cue is not None and at >= cue:
                 motion()
                 motion = None
             ev = self.check()
             if ask and ev == "up":
                 return "up"
+            if ask and cue is not None and not opened and at >= cue - ANSWER_EARLY:
+                opened = True
+                print("   (answers open)")
+                ev = ev if ev in ("left", "right") else self.holding(began)
+            if opened and ev in ("left", "right"):
+                return ev
             time.sleep(TICK)
         if motion:
             motion()
         return None
 
     def ask(self, q):
-        """Play the question, then wait for left/right. None after TRIES silent
-        tries. UP replays the question and restarts the 15 s."""
+        """Play the question and wait for left/right (from the ^ in the line,
+        then 15 s after it). None after TRIES silent tries. UP replays the
+        question and restarts the 15 s."""
         line, hint = QUESTIONS[q]
         tries, name = 0, line
         while tries < TRIES:
-            ev = self.say(name, ask=True)
+            began = time.time()
+            ev = self.say(name, ask=True) or self.holding(began)
+            if ev in ("left", "right"):
+                self.beep()                    # also cuts the question short
+                print("   got: %s" % ev.upper())
+                return ev
             if ev != "up":
                 end = time.time() + TIMEOUT
                 while time.time() < end:
@@ -192,14 +227,18 @@ class Show:
         return line.strip().lower() if line else "q"
 
     def wait_start(self):
-        """Wait at home for a DOWN push, or a typed command.
+        """Wait at home for a DOWN push or a press, or a typed command.
         Returns 'go', 'home', 'q' or other typed text."""
-        print("\n== waiting (%s): push the stick DOWN to start, or type go / home / q"
-              % self.p.name(self.p.stage).split(" ")[0])
+        print("\n== waiting (%s): push the stick DOWN or press it to start, "
+              "or type go / home / q" % self.p.name(self.p.stage).split(" ")[0])
+        self.start_press = None
         while True:
-            if self.stick.poll() == "down":
+            ev = self.stick.poll()
+            if ev in ("down", "button"):
+                if ev == "button":             # this press must not count as a reset
+                    self.start_press = self.stick.b_since
                 self.snd.say(lines.BEEP)
-                print("   DOWN: start")
+                print("   %s: start" % ("pressed" if ev == "button" else "DOWN"))
                 return "go"
             line = self.typed()
             if line is not None:

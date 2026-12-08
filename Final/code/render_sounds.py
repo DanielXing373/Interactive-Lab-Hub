@@ -12,8 +12,9 @@ Every file is scaled so its loudest point is just under full volume, and
 gets a short silence in front so USB speakers do not cut off the first word.
 A "|" in a line is a short pause (PAUSE_S): the parts are spoken separately
 and joined with silence, because a comma alone is often too short.
-A "^" marks where the card motion starts while the line is still playing; its
-time (in seconds from the start of the file) is saved in sounds/cues.json.
+A "^" marks where the card motion starts while the line is still playing (or,
+in a question, where answers start to count); its time (in seconds from the
+start of the file) is saved in sounds/cues.json.
 """
 
 import array
@@ -146,7 +147,7 @@ def main():
     cues = {}
     for n in names:
         secs, cues[n] = render(n, lines.LINES[n], slow)
-        mark = "" if cues[n] is None else "  (motion at %.1f s)" % cues[n]
+        mark = "" if cues[n] is None else "  (^ at %.1f s)" % cues[n]
         print("  %-14s %4.1f s  %s%s" % (n, secs, lines.text(n), mark))
     save_cues(cues)
     beep(os.path.join(OUT, lines.BEEP + ".wav"))
