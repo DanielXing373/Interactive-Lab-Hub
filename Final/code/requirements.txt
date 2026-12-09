@@ -1,0 +1,7 @@
+# Packages the show needs (versions from the working Pi, Dec 2026).
+# pip install -r requirements.txt
+# The full list from that Pi is in requirements-freeze.txt.
+Adafruit-Blinka==8.64.0
+adafruit-circuitpython-pca9685==3.4.22
+sparkfun-qwiic-joystick==2.0.0
+piper-tts==1.9.0

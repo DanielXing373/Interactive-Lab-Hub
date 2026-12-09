@@ -1,0 +1,736 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>B'Wave mechanism simulator</title>
+<!-- English copy of the simulator used on Nov 15-19 to check angles and collisions.
+     Open it in a browser. Optional URL parameters for screenshots: ?T=2&branch=H&mode=A -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light;
+  --bg:#eef1ee; --panel:#ffffff; --fg:#1b2420; --muted:#5b6a62; --line:#d3dbd5;
+  --accent:#1e6a4e; --accent-soft:#dcebe3;
+  --good:#257a4a; --warn:#a8650f; --bad:#c23a2f;
+  --stage:#f8faf8; --grid:#e6ece8; --grid2:#d2dbd5;
+  --cb-blue:#2c4f9e; --cb-red:#b5272f; --cardface:#fdfdfb; --card-edge:#aab4ae;
+  --arm:#8a958f; --servo:#3a4540; --clip:#c9a227;
+  --font-ui:"IBM Plex Sans",system-ui,sans-serif;
+  --font-mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+[hidden]{display:none!important}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--font-ui);font-size:14px;line-height:1.5;padding:20px 16px 40px}
+header{max-width:1400px;margin:0 auto 16px;display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px}
+h1{font-size:22px;font-weight:600;margin:0}
+header p{margin:0;color:var(--muted);max-width:70ch}
+.app{max-width:1400px;margin:0 auto;display:grid;grid-template-columns:330px minmax(0,1fr);gap:16px;align-items:start}
+@media (max-width:920px){.app{grid-template-columns:minmax(0,1fr)}}
+.rail{display:flex;flex-direction:column;gap:12px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px;min-width:0}
+.panel h2{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0 0 8px}
+.ctl{display:grid;grid-template-columns:minmax(0,1fr) 64px;gap:2px 8px;align-items:center;margin:6px 0}
+.ctl label{grid-column:1/-1;font-size:13px;color:var(--fg)}
+.ctl input[type=range]{width:100%;accent-color:var(--accent)}
+.ctl output{font-family:var(--font-mono);font-size:12px;text-align:right;color:var(--muted)}
+.seg{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 8px}
+.seg button{flex:1 1 auto;font:inherit;font-size:13px;padding:5px 8px;border:1px solid var(--line);background:var(--panel);color:var(--fg);border-radius:6px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--panel)}
+.btn{font:inherit;font-size:13px;padding:5px 10px;border:1px solid var(--accent);background:var(--accent-soft);color:var(--fg);border-radius:6px;cursor:pointer}
+select{font:inherit;font-size:13px;padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--fg)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
+.small{font-size:12px;color:var(--muted)}
+.stage{display:flex;flex-direction:column;gap:12px;min-width:0}
+.viewbox{background:var(--stage);border:1px solid var(--line);border-radius:8px;padding:8px;min-width:0}
+.viewbox canvas{display:block;width:100%}
+.vhead{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;align-items:baseline;margin:0 4px 6px}
+.vhead strong{font-size:14px;font-weight:600}
+.timeline{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 10px;align-items:center;margin:8px 4px 2px}
+.timeline input{width:100%;accent-color:var(--accent)}
+.phase{grid-column:1/-1;font-size:13px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+@media (max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.readouts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+@media (max-width:1100px){.readouts{grid-template-columns:minmax(0,1fr)}}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{text-align:left;padding:4px 6px;border-bottom:1px solid var(--line)}
+th{font-weight:500;color:var(--muted);font-size:12px}
+td.num{font-family:var(--font-mono);font-size:12px;text-align:right}
+.pill{display:inline-block;font-size:12px;padding:1px 8px;border-radius:999px;border:1px solid currentColor;font-weight:500}
+.ok{color:var(--good)} .mid{color:var(--warn)} .no{color:var(--bad)}
+ul.col{margin:6px 0 0;padding-left:18px;font-size:13px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--muted);margin:6px 4px 0}
+.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+.notes{max-width:1400px;margin:16px auto 0;font-size:12.5px;color:var(--muted)}
+.notes ul{margin:4px 0;padding-left:18px}
+textarea#json{width:100%;height:90px;font-family:var(--font-mono);font-size:11px;margin-top:6px;background:var(--stage);color:var(--fg);border:1px solid var(--line);border-radius:6px}
+</style></head><body>
+
+<header>
+  <h1>B'Wave mechanism simulator</h1>
+  <p>Measured sizes of the v3 design. Swing servo (MS24, 270°) → column + arm → flip servo (MG90S) in its 3-face seat → clip → card. The audience faces the cards. The table under "Structure" holds fixed sizes. The sliders are what can still change. Units are mm and degrees.</p>
+</header>
+
+<div class="app">
+  <div class="rail">
+    <section class="panel">
+      <h2>Flow</h2>
+      <div class="small">Audience choice</div>
+      <div class="seg" id="seg-branch">
+        <button type="button" data-v="H" aria-pressed="true">Hearts ♥</button>
+        <button type="button" data-v="D" aria-pressed="false">Diamonds ♦</button>
+      </div>
+      <div class="small">Reveal mode</div>
+      <div class="seg" id="seg-mode">
+        <button type="button" data-v="A" aria-pressed="true">Three reveals</button>
+        <button type="button" data-v="B" aria-pressed="false">Two · flip while stacked</button>
+        <button type="button" data-v="C" aria-pressed="false">Two · spread, then flip</button>
+      </div>
+      <div id="blankflip-wrap">
+        <div class="small">Blank card flip order (three reveals)</div>
+        <div class="seg" id="seg-bf">
+          <button type="button" data-v="together" aria-pressed="true">Together</button>
+          <button type="button" data-v="seq" aria-pressed="false">Front to back</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Structure</h2>
+      <div class="ctl"><label for="L">Arm length L (swing axis to card bottom edge)</label><input type="range" id="L" min="100" max="220" step="5"><output for="L"></output></div>
+      <div class="ctl"><label for="gap">Layer pitch (front to back, same for all four)</label><input type="range" id="gap" min="10" max="25" step="0.5"><output for="gap"></output></div>
+      <div class="ctl"><label for="s">Swing servo spacing (left to right)</label><input type="range" id="s" min="24" max="50" step="1"><output for="s"></output></div>
+      <div class="ctl"><label for="clipT">Clip thickness (front to back)</label><input type="range" id="clipT" min="4" max="14" step="0.5"><output for="clipT"></output></div>
+      <div class="row"><label for="g" class="small">Layer of the gimmick card (1 = front)</label>
+        <select id="g"><option value="0">1</option><option value="1">2</option><option value="2">3</option><option value="3">4</option></select></div>
+      <table class="small" style="margin-top:6px">
+        <tbody>
+          <tr><td>Flip servo body</td><td class="num">22.7 × 22.5 × 12.2</td></tr>
+          <tr><td>Shaft to wire end</td><td class="num">5.9</td></tr>
+          <tr><td>Boss + spline + horn</td><td class="num">7 + 5 + 1</td></tr>
+          <tr><td>Seat plate / bar / end wall</td><td class="num">1.6 / 6 / 3</td></tr>
+          <tr><td>Arm width · thickness</td><td class="num">10 · 12.7</td></tr>
+          <tr><td>Column diameter</td><td class="num">20</td></tr>
+          <tr><td>Swing servo body</td><td class="num">40.4 × 20.2</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="panel">
+      <h2>Angles · <span id="ang-branch">hearts branch</span></h2>
+      <div class="row">
+        <label class="small" for="mirror"><input type="checkbox" id="mirror"> Diamonds = hearts mirrored</label>
+      </div>
+      <div class="ctl"><label for="delta">Angle Δ between neighbouring cards</label><input type="range" id="delta" min="0.5" max="15" step="0.25"><output for="delta"></output></div>
+      <div class="row"><button type="button" class="btn" id="fill">Refill spread from Δ</button><button type="button" class="btn" id="reset">Reset all</button></div>
+      <div id="angles"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Audience</h2>
+      <p class="small" style="margin:0 0 4px">0° = facing the cards straight on. Change only to see what happens from an off-centre seat.</p>
+      <div class="ctl"><label for="alpha">Left / right (+ = audience on the right)</label><input type="range" id="alpha" min="-35" max="35" step="1"><output for="alpha"></output></div>
+      <div class="ctl"><label for="beta">Up / down (+ = audience above the cards)</label><input type="range" id="beta" min="-35" max="35" step="1"><output for="beta"></output></div>
+      <div class="row"><button type="button" class="btn" id="face">Face straight on</button></div>
+      <div class="ctl"><label for="cutY">Section height (above card bottom)</label><input type="range" id="cutY" min="0" max="88" step="1"><output for="cutY"></output></div>
+    </section>
+
+    <section class="panel">
+      <h2>Parameters</h2>
+      <div class="row"><button type="button" class="btn" id="copy">Copy parameters</button><span class="small" id="copymsg" role="status"></span></div>
+      <textarea id="json" readonly aria-label="Current parameters as JSON"></textarea>
+    </section>
+  </div>
+
+  <div class="stage">
+    <div class="viewbox">
+      <div class="vhead"><strong>Front view</strong><span class="small" id="topinfo"></span></div>
+      <canvas id="top" role="img" aria-label="Front view of the servos, arms and four cards"></canvas>
+      <div class="timeline">
+        <button type="button" class="btn" id="play">Play</button>
+        <input type="range" id="T" min="0" max="6" step="0.01" aria-label="Timeline">
+        <div class="phase" id="phase"></div>
+      </div>
+      <div class="legend">
+        <span><i class="sw" style="background:var(--cb-blue)"></i>Blue back</span>
+        <span><i class="sw" style="background:var(--cb-red)"></i>Red back</span>
+        <span><i class="sw" style="background:var(--cardface);border:1px solid var(--card-edge)"></i>Blank / face</span>
+        <span><i class="sw" style="background:var(--servo)"></i>Servo</span>
+        <span><i class="sw" style="background:var(--arm)"></i>Column / arm / seat</span>
+        <span><i class="sw" style="background:var(--clip)"></i>Clip</span>
+        <span><i class="sw" style="background:var(--bad)"></i>Collision now</span>
+      </div>
+    </div>
+
+    <div class="two">
+      <div class="viewbox">
+        <div class="vhead"><strong>Section (seen from above)</strong><span class="small">Audience at the top</span></div>
+        <canvas id="sec" role="img" aria-label="Section showing the front to back position of each card"></canvas>
+      </div>
+      <div class="viewbox">
+        <div class="vhead"><strong>Reveal 1 · viewing angle</strong><span class="small" id="chartinfo"></span></div>
+        <canvas id="chart" role="img" aria-label="Share of the gimmick card suit visible at different horizontal viewing angles"></canvas>
+        <div class="legend">
+          <span><i class="sw" style="background:var(--good)"></i>Suit that should show</span>
+          <span><i class="sw" style="background:var(--bad)"></i>Suit that must stay hidden</span>
+          <span><i class="sw" style="background:var(--muted)"></i>Letter Q that should show</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="readouts">
+      <section class="panel">
+        <h2>Reveal 1 · corner</h2>
+        <table>
+          <thead><tr><th>Branch</th><th>Should show</th><th>Must hide</th><th>Face visible</th></tr></thead>
+          <tbody id="vis"></tbody>
+        </table>
+        <p class="small" id="visnote"></p>
+      </section>
+      <section class="panel">
+        <h2>Collision check · whole show</h2>
+        <div id="col"></div>
+      </section>
+      <section class="panel">
+        <h2>Swing servo resolution</h2>
+        <div id="servos"></div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<div class="notes">
+  <strong>Model assumptions</strong>
+  <ul>
+    <li>Cards are 63.5 × 88.9 mm (Bicycle poker size). Thickness ignored. The middle picture of the gimmick card is only a sketch.</li>
+    <li>Sizes match <code>Final/cad/bwave_parts.scad</code> v3. The flip servo sits in a 3-face seat (bottom on the bar, far end on the end wall, front on the 1.6 mm plate). Its shaft is on the card's vertical centre line. The clip is glued on the horn and turns with the card. Clip top to card bottom edge is 3 mm (placeholder).</li>
+    <li>Each column runs from the swing servo horn up to the back of its arm, so it can block the arms behind it. The collision check includes the columns.</li>
+    <li>The view uses a parallel projection (small error when the audience is more than 1 m away). Collision clearance is 1.5 mm.</li>
+    <li>Not checked: tolerances, wobble, cables.</li>
+  </ul>
+</div>
+
+<script>
+(() => {
+const DEG = Math.PI / 180, W = 63.5, H = 88.9, CLR = 1.5;
+const MODES = {
+  A: ['Stacked (waiting for the choice)', 'Spread · reveal 1, a corner shows', 'Gimmick card moves out of the fan', 'Gimmick card flips · reveal 2, red back', 'Blank cards spread', 'Blank cards flip · reveal 3, blank faces'],
+  B: ['Stacked (waiting for the choice)', 'Spread · reveal 1, a corner shows', 'All four flip together while overlapping · reveals 2+3'],
+  C: ['Stacked (waiting for the choice)', 'Spread · reveal 1, a corner shows', 'All four spread until they do not overlap', 'All four flip together · reveals 2+3']
+};
+/* Fixed sizes (same as bwave_parts.scad v3). Origin = middle of the card bottom edge, y up the card, z toward the board (small z = near the audience) */
+const FIX = {
+  flL: 22.7, flH: 22.5, flT: 12.2, flShaft: 5.9,
+  boss: 7, spline: 5, horn: 1, clipOff: 3,
+  clipW: 15, clipH: 12,
+  plate: 1.6, bar: 6, wall: 3, wallH: 12, plateH: 14,
+  zc0: 5, beamW: 10, colD: 20,
+  swL: 40.4, swW: 20.2, swShaft: 9,
+  stepDeg: 270 / 2000 * (20000 / 4096)              // PCA9685 at 50 Hz: one step = 4.88 us = 0.66 deg
+};
+FIX.top = -(FIX.clipOff + FIX.boss + FIX.spline + FIX.horn);
+FIX.bot = FIX.top - FIX.flH;
+FIX.front = FIX.flT / 2 + FIX.plate;
+const S = {
+  L: 150, s: 34, gap: 15, clipT: 10, g: 2,
+  delta: 3.5, mirror: true, branch: 'H', mode: 'A', blankFlip: 'together',
+  alpha: 0, beta: 0, cutY: 45, T: 2, ang: { H: null, D: null }
+};
+{ const q = new URLSearchParams(location.search);
+  if (q.has('T')) S.T = +q.get('T');
+  if (q.has('branch')) S.branch = q.get('branch');
+  if (q.has('mode')) S.mode = q.get('mode');
+  if (q.has('bf')) S.blankFlip = q.get('bf'); }
+let playing = false, cache = {};
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const ease = u => u < .5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+
+/* ---------- model ---------- */
+const blanks = () => [0, 1, 2, 3].filter(i => i !== S.g);
+const zOf = i => i * S.gap;
+const pivot = i => ({ x: (i - 1.5) * S.s, y: -S.L });
+function rot(i, th, X, Y) {
+  const P = pivot(i), c = Math.cos(th * DEG), s = Math.sin(th * DEG), dx = X - P.x, dy = Y - P.y;
+  return { x: P.x + dx * c - dy * s, y: P.y + dx * s + dy * c };
+}
+function unrot(i, th, x, y) {
+  const P = pivot(i), c = Math.cos(th * DEG), s = Math.sin(th * DEG), dx = x - P.x, dy = y - P.y;
+  return { X: P.x + dx * c + dy * s, Y: P.y - dx * s + dy * c };
+}
+function cardPt(i, st, xl, yl) {
+  const f = st.ph[i] * DEG, r = rot(i, st.th[i], xl * Math.cos(f), yl);
+  return { x: r.x, y: r.y, z: zOf(i) + xl * Math.sin(f) };
+}
+const proj = (p, V) => ({ x: p.x + p.z * V.ta, y: p.y + p.z * V.tb });
+const rect = (x0, x1, y0, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+const xa = -FIX.flShaft, xb = xa + FIX.flL;
+const bodyRect = () => ({ x0: xa, x1: xb, y0: FIX.bot, y1: FIX.top });
+const seatY0 = () => FIX.bot - FIX.bar;
+function armPath(i) { const P = pivot(i); return [[P.x, P.y], [0, seatY0() + FIX.bar / 2]]; }
+function segQuad(a, b, hw) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, nx = -dy / l * hw, ny = dx / l * hw;
+  return [[a[0] + nx, a[1] + ny], [b[0] + nx, b[1] + ny], [b[0] - nx, b[1] - ny], [a[0] - nx, a[1] - ny]];
+}
+const octagon = (cx, cy, r) => Array.from({ length: 8 }, (_, k) => [cx + r * Math.cos((k + .5) * Math.PI / 4), cy + r * Math.sin((k + .5) * Math.PI / 4)]);
+const clipExt = f => ({ hx: FIX.clipW / 2 * Math.abs(Math.cos(f)) + S.clipT / 2 * Math.abs(Math.sin(f)),
+                       hz: FIX.clipW / 2 * Math.abs(Math.sin(f)) + S.clipT / 2 * Math.abs(Math.cos(f)) });
+function solids(st) {
+  const out = [], zBoard = zOf(3) + FIX.zc0;
+  for (let i = 0; i < 4; i++) {
+    const z = zOf(i), th = st.th[i], R = pts => pts.map(([x, y]) => rot(i, th, x, y));
+    const zF = z - FIX.front, zB = z + FIX.zc0, b = bodyRect(), y0 = seatY0();
+    out.push({ o: i, k: 'servo', z0: z - FIX.flT / 2, z1: z + FIX.flT / 2, q: R(rect(b.x0, b.x1, b.y0, b.y1)) });
+    out.push({ o: i, k: 'servo', z0: z - 5.5, z1: z + 5.5, q: R(rect(-5.5, 5.5, FIX.top, FIX.top + FIX.boss)) });
+    out.push({ o: i, k: 'seat', z0: zF, z1: zB, q: R(rect(xa, xb + FIX.wall, y0, FIX.bot)) });
+    out.push({ o: i, k: 'seat', z0: zF, z1: zB, q: R(rect(xb, xb + FIX.wall, y0, FIX.bot + FIX.wallH)) });
+    out.push({ o: i, k: 'seat', z0: zF, z1: z - FIX.flT / 2, q: R(rect(xa, xb + FIX.wall, y0, FIX.bot + FIX.plateH)) });
+    const ap = armPath(i);
+    out.push({ o: i, k: 'arm', z0: zF, z1: zB, q: R(segQuad(ap[0], ap[1], FIX.beamW / 2)) });
+    const P = pivot(i);
+    out.push({ o: i, k: 'col', z0: zF, z1: zBoard, q: octagon(P.x, P.y, FIX.colD / 2).map(([x, y]) => ({ x, y })) });
+    const e = clipExt(st.ph[i] * DEG);
+    out.push({ o: i, k: 'clip', z0: z - e.hz, z1: z + e.hz, q: R(rect(-e.hx, e.hx, -FIX.clipOff, -FIX.clipOff + FIX.clipH)) });
+  }
+  return out;
+}
+function defaults() {
+  const h = { spread: [0, 1, 2, 3].map(i => +((i - 1.5) * S.delta).toFixed(2)), pull: 40, wide: [0, 0, 0, 0] };
+  const w = [-44, -16, 12];
+  blanks().forEach((i, k) => h.wide[i] = w[k]);
+  S.ang.H = h; S.ang.D = neg(h);
+}
+const neg = a => ({ spread: a.spread.map(v => -v), pull: -a.pull, wide: a.wide.map(v => -v) });
+
+function apply(st, q, u, A) {
+  const g = S.g, bl = blanks(), L = (a, b) => a + (b - a) * u;
+  if (q === 1) { for (let i = 0; i < 4; i++) st.th[i] = L(st.th[i], A.spread[i]); return; }
+  if (S.mode === 'A') {
+    if (q === 2) st.th[g] = L(st.th[g], A.pull);
+    else if (q === 3) st.ph[g] = L(st.ph[g], 180);
+    else if (q === 4) bl.forEach(i => st.th[i] = L(st.th[i], A.wide[i]));
+    else if (q === 5) {
+      if (S.blankFlip === 'together') bl.forEach(i => st.ph[i] = L(st.ph[i], 180));
+      else bl.forEach((i, k) => { const v = clamp(u * 3 - k, 0, 1); st.ph[i] = st.ph[i] + (180 - st.ph[i]) * v; });
+    }
+  } else if (S.mode === 'B') {
+    if (q === 2) for (let i = 0; i < 4; i++) st.ph[i] = L(st.ph[i], 180);
+  } else {
+    if (q === 2) { st.th[g] = L(st.th[g], A.pull); bl.forEach(i => st.th[i] = L(st.th[i], A.wide[i])); }
+    else if (q === 3) for (let i = 0; i < 4; i++) st.ph[i] = L(st.ph[i], 180);
+  }
+}
+function stateAt(T, br) {
+  const A = S.ang[br], n = MODES[S.mode].length, st = { th: [0, 0, 0, 0], ph: [0, 0, 0, 0] };
+  T = clamp(T, 0, n);
+  const p = Math.floor(T), u = T - p;
+  for (let q = 0; q < Math.min(p, n); q++) apply(st, q, 1, A);
+  if (p < n) apply(st, p, ease(u), A);
+  return st;
+}
+
+/* ---------- geometry tests ---------- */
+function inQuad(p, Q) {
+  let sign = 0;
+  for (let k = 0; k < Q.length; k++) {
+    const a = Q[k], b = Q[(k + 1) % Q.length];
+    const c = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+    if (Math.abs(c) < 1e-9) continue;
+    const s = c > 0 ? 1 : -1;
+    if (!sign) sign = s; else if (s !== sign) return false;
+  }
+  return true;
+}
+function polyOverlap(A, B) {
+  for (const P of [A, B]) for (let k = 0; k < P.length; k++) {
+    const a = P[k], b = P[(k + 1) % P.length], nx = -(b.y - a.y), ny = b.x - a.x;
+    let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+    for (const p of A) { const d = p.x * nx + p.y * ny; a0 = Math.min(a0, d); a1 = Math.max(a1, d); }
+    for (const p of B) { const d = p.x * nx + p.y * ny; b0 = Math.min(b0, d); b1 = Math.max(b1, d); }
+    if (a1 < b0 || b1 < a0) return false;
+  }
+  return true;
+}
+const GRID = (() => { const g = []; for (let a = 0; a <= 8; a++) for (let b = 0; b <= 12; b++) g.push([-W / 2 + W * a / 8, H * b / 12]); return g; })();
+const isPar = (st, i) => Math.abs(Math.sin(st.ph[i] * DEG)) < 1e-6;
+function cardHitsCard(i, j, st) {
+  const f = st.ph[j] * DEG, cf = Math.cos(f), sf = Math.sin(f), zj = zOf(j);
+  for (const [xl, yl] of GRID) {
+    const q = cardPt(i, st, xl, yl), r = unrot(j, st.th[j], q.x, q.y), dz = q.z - zj;
+    const u = r.X * cf + dz * sf, w = -r.X * sf + dz * cf;
+    if (Math.abs(w) < CLR && Math.abs(u) <= W / 2 && r.Y >= 0 && r.Y <= H) return true;
+  }
+  return false;
+}
+function collisionsAt(st, sol) {
+  sol = sol || solids(st);
+  const out = [];
+  for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) {
+    if (isPar(st, i) && isPar(st, j)) { if (Math.abs(zOf(i) - zOf(j)) < CLR) out.push({ key: `c${i}c${j}`, kind: 'cc', a: i, b: j }); continue; }
+    if (cardHitsCard(i, j, st) || cardHitsCard(j, i, st)) out.push({ key: `c${i}c${j}`, kind: 'cc', a: i, b: j });
+  }
+  for (let i = 0; i < 4; i++) {
+    const pts = GRID.map(([x, y]) => cardPt(i, st, x, y));
+    for (const s of sol) {
+      if (s.o === i) continue;
+      if (pts.some(p => p.z > s.z0 - .3 && p.z < s.z1 + .3 && inQuad(p, s.q)))
+        out.push({ key: `c${i}${s.k}${s.o}`, kind: 'cs', a: i, b: s.o, sk: s.k });
+    }
+  }
+  for (let m = 0; m < sol.length; m++) for (let n = m + 1; n < sol.length; n++) {
+    const A = sol[m], B = sol[n];
+    if (A.o === B.o || (A.k === 'col' && B.k === 'col')) continue;
+    if (A.z1 <= B.z0 || B.z1 <= A.z0) continue;
+    if (polyOverlap(A.q, B.q)) out.push({ key: `s${A.o}${A.k}${B.o}${B.k}`, kind: 'ss', a: A.o, b: B.o, ak: A.k, bk: B.k });
+  }
+  return out;
+}
+function sweep(br) {
+  const n = MODES[S.mode].length, found = new Map(), steps = 100;
+  const add = (st, p) => { for (const c of collisionsAt(st)) if (!found.has(c.key)) found.set(c.key, { ...c, phase: p }); };
+  add(stateAt(0, br), 0);
+  for (let p = 1; p < n; p++) for (let k = 0; k <= steps; k++) add(stateAt(p + k / steps, br), p);
+  return [...found.values()];
+}
+
+/* ---------- visibility of the gimmick ---------- */
+const REG = {
+  rankH: [-W / 2 + 2, -W / 2 + 9, H - 12, H - 3], pipH: [-W / 2 + 2, -W / 2 + 9, H - 20, H - 13],
+  rankD: [W / 2 - 9, W / 2 - 2, 3, 12], pipD: [W / 2 - 9, W / 2 - 2, 13, 20]
+};
+const cardCorners = [[-W / 2, 0], [W / 2, 0], [W / 2, H], [-W / 2, H]];
+const cardQuad = (j, st, V) => cardCorners.map(([x, y]) => proj(cardPt(j, st, x, y), V));
+function occluders(st, V) {
+  const g = S.g, zg = zOf(g), out = [];
+  for (let j = 0; j < 4; j++) if (j !== g && zOf(j) < zg) out.push(cardQuad(j, st, V));
+  for (const s of solids(st)) if (s.o !== g && s.z0 < zg) out.push(s.q.map(p => proj({ x: p.x, y: p.y, z: s.z0 }, V)));
+  return out;
+}
+function visibility(st, V) {
+  const g = S.g;
+  if (Math.cos(st.ph[g] * DEG) <= 0) return null;
+  const occ = occluders(st, V);
+  const seen = (x, y) => { const q = proj(cardPt(g, st, x, y), V); return !occ.some(Q => inQuad(q, Q)); };
+  const frac = r => { let c = 0, t = 0; for (let a = 0; a < 6; a++) for (let b = 0; b < 6; b++) { t++; if (seen(r[0] + (r[1] - r[0]) * (a + .5) / 6, r[2] + (r[3] - r[2]) * (b + .5) / 6)) c++; } return 100 * c / t; };
+  let area = 0;
+  for (let x = -W / 2 + .75; x < W / 2; x += 1.5) for (let y = .75; y < H; y += 1.5) if (seen(x, y)) area += 2.25;
+  return { rankH: frac(REG.rankH), pipH: frac(REG.pipH), rankD: frac(REG.rankD), pipD: frac(REG.pipD), area };
+}
+const view = (a = S.alpha, b = S.beta) => ({ ta: Math.tan(a * DEG), tb: Math.tan(b * DEG) });
+
+/* ---------- names ---------- */
+function nm(i) {
+  if (i === S.g) return `Gimmick (layer ${i + 1})`;
+  return `Blank ${blanks().indexOf(i) + 1} (layer ${i + 1})`;
+}
+const partName = k => ({ servo: 'flip servo', seat: 'seat', arm: 'arm', col: 'column', clip: 'clip' })[k] || k;
+function colText(c) {
+  if (c.kind === 'cc') return `${nm(c.a)} hits ${nm(c.b)}`;
+  if (c.kind === 'cs') return `${nm(c.a)} hits the ${partName(c.sk)} of ${nm(c.b)}`;
+  return `${partName(c.ak)} of ${nm(c.a)} hits ${partName(c.bk)} of ${nm(c.b)}`;
+}
+
+/* ---------- drawing ---------- */
+function rr(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+function txt(ctx, s, x, y, size, color, rotate) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(1, -1); if (rotate) ctx.rotate(Math.PI);
+  ctx.fillStyle = color; ctx.font = `600 ${size}px "IBM Plex Sans", system-ui, sans-serif`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(s, 0, 0); ctx.restore();
+}
+function drawBack(ctx, col) {
+  rr(ctx, -W / 2, 0, W, H, 3); ctx.fillStyle = col; ctx.fill();
+  ctx.save(); rr(ctx, -W / 2 + 3, 3, W - 6, H - 6, 1.5); ctx.clip();
+  ctx.strokeStyle = 'rgba(255,255,255,.42)'; ctx.lineWidth = .35;
+  for (let k = -120; k < 120; k += 4) { ctx.beginPath(); ctx.moveTo(k, 0); ctx.lineTo(k + H, H); ctx.stroke(); ctx.beginPath(); ctx.moveTo(k, H); ctx.lineTo(k + H, 0); ctx.stroke(); }
+  ctx.restore();
+  rr(ctx, -W / 2 + 3, 3, W - 6, H - 6, 1.5); ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = .9; ctx.stroke();
+}
+function drawFace(ctx, gimmick) {
+  rr(ctx, -W / 2, 0, W, H, 3); ctx.fillStyle = C.face; ctx.fill(); ctx.strokeStyle = C.edge; ctx.lineWidth = .4; ctx.stroke();
+  if (!gimmick) return;
+  rr(ctx, -W / 2 + 12, 12, W - 24, H - 24, 1); ctx.strokeStyle = 'rgba(120,120,120,.45)'; ctx.lineWidth = .4; ctx.stroke();
+  txt(ctx, 'Q', 0, H / 2, 26, 'rgba(150,150,150,.28)');
+  const red = C.red;
+  txt(ctx, 'Q', -W / 2 + 5.5, H - 7.5, 8, red);
+  txt(ctx, '♥', -W / 2 + 5.5, H - 16.5, 6.5, red);
+  txt(ctx, 'Q', W / 2 - 5.5, 7.5, 8, red, true);
+  txt(ctx, '♦', W / 2 - 5.5, 16.5, 6.5, red, true);
+}
+let C = {};
+function readColors() {
+  C = { blue: css('--cb-blue'), red: css('--cb-red'), face: css('--cardface'), edge: css('--card-edge'), arm: css('--arm'), servo: css('--servo'), clip: css('--clip'),
+    bad: css('--bad'), good: css('--good'), muted: css('--muted'), fg: css('--fg'), grid: css('--grid'), grid2: css('--grid2'), accent: css('--accent'), stage: css('--stage'), line: css('--line') };
+}
+
+function computeBounds() {
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  const V = view(), add = p => { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); };
+  const n = MODES[S.mode].length;
+  for (const br of ['H', 'D']) for (let T = 0; T <= n; T++) {
+    const st = stateAt(T, br);
+    for (let i = 0; i < 4; i++) cardQuad(i, st, V).forEach(add);
+    for (const s of solids(st)) s.q.forEach(p => add(proj({ x: p.x, y: p.y, z: s.z0 }, V)));
+  }
+  for (let i = 0; i < 4; i++) { const P = pivot(i); add({ x: P.x - FIX.swW / 2, y: P.y + FIX.swShaft - FIX.swL - 6 }); add({ x: P.x + FIX.swW / 2, y: P.y + FIX.swShaft }); }
+  const m = 10;
+  return { x0: x0 - m, x1: x1 + m, y0: y0 - m, y1: y1 + m };
+}
+
+function fitCanvas(cv, h) {
+  const dpr = window.devicePixelRatio || 1, w = cv.parentElement.clientWidth - 16;
+  cv.style.height = h + 'px'; cv.width = Math.max(1, Math.round(w * dpr)); cv.height = Math.max(1, Math.round(h * dpr));
+  const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { ctx, w, dpr };
+}
+
+function drawTop(st) {
+  const cv = $('top'), B = cache.bounds, V = view();
+  const avail = Math.max(260, cv.parentElement.clientWidth - 16);
+  let sc = avail / (B.x1 - B.x0), h = (B.y1 - B.y0) * sc;
+  const maxH = Math.max(320, Math.min(640, window.innerHeight * .68));
+  if (h > maxH) { sc = maxH / (B.y1 - B.y0); h = maxH; }
+  const { ctx, w, dpr } = fitCanvas(cv, h);
+  const ox = (w - (B.x1 - B.x0) * sc) / 2;
+  const S2 = p => ({ x: ox + (p.x - B.x0) * sc, y: (B.y1 - p.y) * sc });
+  ctx.clearRect(0, 0, w, h);
+  for (let gx = Math.ceil(B.x0 / 10) * 10; gx <= B.x1; gx += 10) { const a = S2({ x: gx, y: 0 }).x; ctx.strokeStyle = gx % 50 === 0 ? C.grid2 : C.grid; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(a, 0); ctx.lineTo(a, h); ctx.stroke(); }
+  for (let gy = Math.ceil(B.y0 / 10) * 10; gy <= B.y1; gy += 10) { const a = S2({ x: 0, y: gy }).y; ctx.strokeStyle = gy % 50 === 0 ? C.grid2 : C.grid; ctx.beginPath(); ctx.moveTo(0, a); ctx.lineTo(w, a); ctx.stroke(); }
+  { const p = S2({ x: B.x0 + 6, y: B.y0 + 6 }); ctx.strokeStyle = C.muted; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + 50 * sc, p.y); ctx.stroke(); ctx.fillStyle = C.muted; ctx.font = '11px "IBM Plex Mono", monospace'; ctx.fillText('50 mm', p.x, p.y - 5); }
+  const hits = collisionsAt(st), hot = new Set(); hits.forEach(c => { hot.add(c.a); if (c.kind === 'cc') hot.add(c.b); });
+  const zSw = zOf(3) + FIX.zc0 + 10;
+  for (let i = 0; i < 4; i++) {
+    const P = pivot(i), a = S2(proj({ x: P.x - FIX.swW / 2, y: P.y + FIX.swShaft, z: zSw }, V)), b = S2(proj({ x: P.x + FIX.swW / 2, y: P.y + FIX.swShaft - FIX.swL, z: zSw }, V));
+    ctx.fillStyle = C.servo; ctx.globalAlpha = .55; ctx.fillRect(a.x, a.y, b.x - a.x, b.y - a.y); ctx.globalAlpha = 1;
+  }
+  const sol = solids(st);
+  const poly = (s, fill, alpha) => {
+    const q = s.q.map(p => S2(proj({ x: p.x, y: p.y, z: s.z0 }, V)));
+    ctx.globalAlpha = alpha || 1; ctx.fillStyle = fill; ctx.beginPath(); q.forEach((p, k) => k ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath(); ctx.fill();
+    ctx.globalAlpha = 1; ctx.strokeStyle = 'rgba(0,0,0,.25)'; ctx.lineWidth = .6; ctx.stroke();
+  };
+  const order = [0, 1, 2, 3].sort((a, b) => zOf(b) - zOf(a));
+  for (const i of order) {
+    const z = zOf(i), mine = sol.filter(s => s.o === i);
+    const pick = k => mine.filter(s => s.k === k);
+    pick('col').forEach(s => poly(s, C.arm));
+    pick('arm').forEach(s => poly(s, C.arm));
+    const pv = S2(proj({ ...pivot(i), z: z - FIX.front }, V)); ctx.fillStyle = C.fg; ctx.beginPath(); ctx.arc(pv.x, pv.y, Math.max(2.5, 2.5 * sc), 0, 7); ctx.fill();
+    ctx.fillStyle = C.muted; ctx.font = '600 12px "IBM Plex Sans", sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(i === S.g ? `${i + 1}★` : `${i + 1}`, pv.x, pv.y + FIX.colD / 2 * sc + 14); ctx.textAlign = 'start';
+    pick('servo').forEach(s => poly(s, C.servo));
+    pick('seat').forEach(s => poly(s, C.arm, s.z1 < z ? .92 : 1));
+    const O = proj(cardPt(i, st, 0, 0), V), X1 = proj(cardPt(i, st, 1, 0), V), Y1 = proj(cardPt(i, st, 0, 1), V), so = S2(O);
+    const a = (X1.x - O.x) * sc, bb = -(X1.y - O.y) * sc, c = (Y1.x - O.x) * sc, d = -(Y1.y - O.y) * sc;
+    ctx.save(); ctx.setTransform(dpr * a, dpr * bb, dpr * c, dpr * d, dpr * so.x, dpr * so.y);
+    const cf = Math.cos(st.ph[i] * DEG), front = cf >= 0;
+    if (!front) ctx.transform(-1, 0, 0, 1, 0, 0);
+    if (i === S.g) front ? drawFace(ctx, true) : drawBack(ctx, C.red);
+    else front ? drawBack(ctx, C.blue) : drawFace(ctx, false);
+    const shade = (1 - Math.abs(cf)) * .35;
+    if (shade > .01) { rr(ctx, -W / 2, 0, W, H, 3); ctx.fillStyle = `rgba(0,0,0,${shade})`; ctx.fill(); }
+    rr(ctx, -W / 2, 0, W, H, 3);
+    if (hot.has(i)) { ctx.strokeStyle = C.bad; ctx.lineWidth = 2.2 / sc; } else { ctx.strokeStyle = 'rgba(0,0,0,.35)'; ctx.lineWidth = .8 / sc; }
+    ctx.stroke(); ctx.restore();
+    pick('clip').forEach(s => poly(s, C.clip));
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const yl = S2({ x: 0, y: S.cutY }).y; ctx.setLineDash([5, 5]); ctx.strokeStyle = C.accent; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, yl); ctx.lineTo(w, yl); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = C.accent; ctx.font = '11px "IBM Plex Sans", sans-serif'; ctx.fillText('section', 4, yl - 4);
+  $('topinfo').textContent = hits.length ? `${hits.length} collision(s) now` : 'No collision now';
+  $('topinfo').className = 'small ' + (hits.length ? 'no' : 'ok');
+}
+
+function drawSection(st) {
+  const cv = $('sec'), B = cache.bounds;
+  const zmax = zOf(3), z0 = -40, z1 = zmax + 40;
+  const wAvail = Math.max(240, cv.parentElement.clientWidth - 16);
+  const sc = wAvail / (B.x1 - B.x0), h = clamp((z1 - z0) * sc, 150, 340), scz = h / (z1 - z0);
+  const { ctx, w } = fitCanvas(cv, h);
+  ctx.clearRect(0, 0, w, h);
+  const P = (x, z) => ({ x: (x - B.x0) * sc, y: (z - z0) * scz });
+  ctx.strokeStyle = C.grid2; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, P(0, 0).y); ctx.lineTo(w, P(0, 0).y); ctx.stroke();
+  ctx.fillStyle = C.muted; ctx.font = '11px "IBM Plex Sans", sans-serif'; ctx.fillText('↑ audience', 6, 14);
+  ctx.fillText(`depth ×${(scz / sc).toFixed(1)}`, w - 80, 14);
+  const hits = collisionsAt(st), hot = new Set(); hits.forEach(c => { hot.add(c.a); if (c.kind === 'cc') hot.add(c.b); });
+  for (let i = 0; i < 4; i++) {
+    const f = st.ph[i] * DEG, th = st.th[i] * DEG, Pv = pivot(i), z = zOf(i), pts = [];
+    for (let k = 0; k <= 60; k++) {
+      const u = -W / 2 + W * k / 60, X = u * Math.cos(f), Z = z + u * Math.sin(f);
+      const Y = Pv.y + (S.cutY - Pv.y - (X - Pv.x) * Math.sin(th)) / Math.cos(th);
+      if (Y < 0 || Y > H) { pts.push(null); continue; }
+      const x = Pv.x + (X - Pv.x) * Math.cos(th) - (Y - Pv.y) * Math.sin(th);
+      pts.push(P(x, Z));
+    }
+    ctx.strokeStyle = hot.has(i) ? C.bad : (i === S.g ? C.red : C.blue); ctx.lineWidth = hot.has(i) ? 4 : 3; ctx.lineCap = 'round';
+    ctx.beginPath(); let pen = false;
+    for (const p of pts) { if (!p) { pen = false; continue; } pen ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y); pen = true; }
+    ctx.stroke();
+    const lab = pts.find(p => p);
+    if (lab) { ctx.fillStyle = C.muted; ctx.font = '11px "IBM Plex Mono", monospace'; ctx.fillText(i === S.g ? `${i + 1}★` : `${i + 1}`, lab.x - 18, lab.y + 4); }
+  }
+}
+
+function drawChart() {
+  const cv = $('chart'), { ctx, w } = fitCanvas(cv, 190), h = 190, d = cache.chart;
+  ctx.clearRect(0, 0, w, h);
+  const l = 34, r = 10, t = 10, b = 26, X = a => l + (a + 30) / 60 * (w - l - r), Y = v => t + (100 - v) / 100 * (h - t - b);
+  ctx.strokeStyle = C.grid2; ctx.lineWidth = 1; ctx.fillStyle = C.muted; ctx.font = '10px "IBM Plex Mono", monospace';
+  for (const v of [0, 50, 100]) { ctx.beginPath(); ctx.moveTo(l, Y(v)); ctx.lineTo(w - r, Y(v)); ctx.stroke(); ctx.fillText(v + '%', 2, Y(v) + 3); }
+  for (const a of [-30, -15, 0, 15, 30]) { ctx.fillText((a > 0 ? '+' : '') + a + '°', X(a) - 10, h - 8); }
+  const line = (key, col, dash) => { ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.setLineDash(dash || []); ctx.beginPath(); d.forEach((p, k) => { const x = X(p.a), y = Y(p[key]); k ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.stroke(); ctx.setLineDash([]); };
+  line('rank', C.muted, [4, 3]); line('wrong', C.bad); line('right', C.good);
+  ctx.strokeStyle = C.accent; ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.moveTo(X(S.alpha), t); ctx.lineTo(X(S.alpha), h - b); ctx.stroke(); ctx.setLineDash([]);
+  $('chartinfo').textContent = `${S.branch === 'H' ? 'Hearts' : 'Diamonds'} branch · vertical angle ${S.beta}°`;
+}
+
+/* ---------- readouts ---------- */
+function grade(right, wrong) {
+  if (right >= 90 && wrong <= 3) return ['ok', 'clear'];
+  if (right >= 50 && wrong <= 10) return ['mid', 'borderline'];
+  return ['no', 'fails'];
+}
+function updateReadouts() {
+  const V = view(), rows = [];
+  for (const br of ['H', 'D']) {
+    const v = visibility(stateAt(2, br), V);
+    const right = br === 'H' ? v.pipH : v.pipD, wrong = br === 'H' ? v.pipD : v.pipH, rank = br === 'H' ? v.rankH : v.rankD;
+    const [cls, word] = grade(right, wrong);
+    rows.push(`<tr><td>${br === 'H' ? 'Hearts ♥' : 'Diamonds ♦'} <span class="pill ${cls}">${word}</span></td><td class="num">${right.toFixed(0)}%<br><span class="small">letter ${rank.toFixed(0)}%</span></td><td class="num">${wrong.toFixed(0)}%</td><td class="num">${v.area.toFixed(0)} mm²</td></tr>`);
+  }
+  $('vis').innerHTML = rows.join('');
+  $('visnote').textContent = `For the current view (horizontal ${S.alpha}°, vertical ${S.beta}°). The whole face is ${(W * H).toFixed(0)} mm². The less shows, the harder it is to see that the middle picture is made of two halves.`;
+
+  const col = cache.col, parts = [];
+  for (const br of ['H', 'D']) {
+    const list = col[br], label = br === 'H' ? 'hearts branch' : 'diamonds branch';
+    if (!list.length) parts.push(`<p><span class="pill ok">no collision</span> ${label}</p>`);
+    else {
+      const items = list.slice(0, 6).map(c => `<li>${MODES[S.mode][c.phase]}: ${colText(c)}</li>`).join('');
+      parts.push(`<p style="margin:6px 0 0"><span class="pill no">${list.length}</span> ${label}</p><ul class="col">${items}${list.length > 6 ? `<li>… ${list.length - 6} more</li>` : ''}</ul>`);
+    }
+  }
+  $('col').innerHTML = parts.join('');
+
+  const reach = S.L + H, mmStep = reach * FIX.stepDeg * DEG, steps = S.delta / FIX.stepDeg;
+  $('servos').innerHTML =
+    `<table><tbody>
+      <tr><td>One step</td><td class="num">${FIX.stepDeg.toFixed(2)}°</td></tr>
+      <tr><td>Card top corner per step</td><td class="num">${mmStep.toFixed(1)} mm</td></tr>
+      <tr><td>Δ = ${S.delta}° is about</td><td class="num">${steps.toFixed(1)} steps</td></tr>
+    </tbody></table>
+    <p class="small" style="margin:6px 0 0">Δ can only be a whole number of steps, so it rounds to ${(Math.round(steps) * FIX.stepDeg).toFixed(2)}°. A longer arm moves the card corner further per step.</p>`;
+}
+
+/* ---------- UI ---------- */
+const sliders = ['L', 'gap', 's', 'clipT', 'delta', 'alpha', 'beta', 'cutY'];
+function fmt(id, v) { return ({ alpha: v + '°', beta: v + '°', delta: v + '°' })[id] || (v + ' mm'); }
+function syncInputs() {
+  for (const id of sliders) { $(id).value = S[id]; $(id).nextElementSibling.textContent = fmt(id, S[id]); }
+  $('g').value = S.g; $('mirror').checked = S.mirror;
+  for (const [seg, key] of [['seg-branch', 'branch'], ['seg-mode', 'mode'], ['seg-bf', 'blankFlip']])
+    $(seg).querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === S[key])));
+  $('blankflip-wrap').hidden = S.mode !== 'A';
+  $('ang-branch').textContent = S.branch === 'H' ? 'hearts branch' : 'diamonds branch';
+  const n = MODES[S.mode].length; $('T').max = n; S.T = clamp(S.T, 0, n); $('T').value = S.T;
+  buildAngles();
+}
+function angRow(id, label, val) {
+  return `<div class="ctl"><label for="${id}">${label}</label><input type="range" id="${id}" min="-80" max="80" step="0.25" value="${val}"><output for="${id}">${val}°</output></div>`;
+}
+function buildAngles() {
+  const A = S.ang[S.branch], g = S.g, bl = blanks();
+  let h = '<div class="small" style="margin-top:6px">Spread (reveal 1), + = counter-clockwise</div>';
+  for (let i = 0; i < 4; i++) h += angRow('sp' + i, nm(i), A.spread[i]);
+  if (S.mode !== 'B') {
+    h += `<div class="small" style="margin-top:8px">${S.mode === 'A' ? 'Gimmick out / blanks spread' : 'Spread (before the flip)'}</div>`;
+    h += angRow('pull', nm(g) + (S.mode === 'A' ? ' moves to' : ''), A.pull);
+    for (const i of bl) h += angRow('wd' + i, nm(i), A.wide[i]);
+  }
+  $('angles').innerHTML = h;
+  const hook = (id, field, idx) => {
+    const el = $(id); if (!el) return;
+    el.oninput = () => {
+      const v = +el.value; el.nextElementSibling.textContent = v + '°';
+      const other = S.branch === 'H' ? 'D' : 'H';
+      if (idx == null) { S.ang[S.branch][field] = v; if (S.mirror) S.ang[other][field] = -v; }
+      else { S.ang[S.branch][field][idx] = v; if (S.mirror) S.ang[other][field][idx] = -v; }
+      changed(true);
+    };
+  };
+  for (let i = 0; i < 4; i++) hook('sp' + i, 'spread', i);
+  hook('pull', 'pull');
+  for (const i of bl) hook('wd' + i, 'wide', i);
+}
+function wire() {
+  for (const id of sliders) $(id).addEventListener('input', () => {
+    S[id] = +$(id).value; $(id).nextElementSibling.textContent = fmt(id, S[id]);
+    changed(id !== 'cutY');
+  });
+  $('face').addEventListener('click', () => { S.alpha = 0; S.beta = 0; syncInputs(); changed(true); });
+  $('g').addEventListener('change', () => { S.g = +$('g').value; defaults(); syncInputs(); changed(true); });
+  $('mirror').addEventListener('change', () => { S.mirror = $('mirror').checked; if (S.mirror) S.ang[S.branch === 'H' ? 'D' : 'H'] = neg(S.ang[S.branch]); changed(true); });
+  for (const [seg, key] of [['seg-branch', 'branch'], ['seg-mode', 'mode'], ['seg-bf', 'blankFlip']])
+    $(seg).addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S[key] = b.dataset.v; syncInputs(); changed(true); });
+  $('fill').addEventListener('click', () => {
+    const sg = S.branch === 'H' ? 1 : -1;
+    S.ang[S.branch].spread = [0, 1, 2, 3].map(i => +(sg * (i - 1.5) * S.delta).toFixed(2));
+    if (S.mirror) S.ang[S.branch === 'H' ? 'D' : 'H'].spread = S.ang[S.branch].spread.map(v => -v);
+    buildAngles(); changed(true);
+  });
+  $('reset').addEventListener('click', () => { defaults(); buildAngles(); changed(true); });
+  $('T').addEventListener('input', () => { S.T = +$('T').value; stopPlay(); render(); });
+  $('play').addEventListener('click', () => playing ? stopPlay() : startPlay());
+  $('copy').addEventListener('click', () => {
+    const t = $('json').value;
+    const done = m => { $('copymsg').textContent = m; setTimeout(() => $('copymsg').textContent = '', 2500); };
+    try { navigator.clipboard.writeText(t).then(() => done('Copied'), () => { $('json').select(); done('Selected, press Ctrl+C'); }); }
+    catch (e) { $('json').select(); done('Selected, press Ctrl+C'); }
+  });
+  new ResizeObserver(() => render()).observe(document.querySelector('.stage'));
+}
+let last = 0;
+function startPlay() {
+  playing = true; $('play').textContent = 'Pause';
+  const n = MODES[S.mode].length; if (S.T >= n - .001) S.T = 0;
+  last = performance.now();
+  const step = now => {
+    if (!playing) return;
+    S.T += (now - last) / 1000 * .55; last = now;
+    if (S.T >= n) { S.T = n; stopPlay(); }
+    $('T').value = S.T; render();
+    if (playing) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+function stopPlay() { playing = false; $('play').textContent = 'Play'; }
+
+let heavyTimer = null;
+function changed(geom) {
+  if (geom) cache.bounds = computeBounds();
+  render();
+  clearTimeout(heavyTimer);
+  heavyTimer = setTimeout(() => { heavy(); updateReadouts(); drawChart(); }, 90);
+}
+function heavy() {
+  cache.col = { H: sweep('H'), D: sweep('D') };
+  const d = [];
+  for (let a = -30; a <= 30; a += 2) {
+    const v = visibility(stateAt(2, S.branch), view(a, S.beta));
+    d.push({ a, right: S.branch === 'H' ? v.pipH : v.pipD, wrong: S.branch === 'H' ? v.pipD : v.pipH, rank: S.branch === 'H' ? v.rankH : v.rankD });
+  }
+  cache.chart = d;
+  const { T, ...rest } = S; $('json').value = JSON.stringify(rest);
+}
+function render() {
+  if (!cache.bounds) return;
+  const st = stateAt(S.T, S.branch), n = MODES[S.mode].length;
+  const atEdge = S.T > 0 && Math.abs(S.T - Math.round(S.T)) < 1e-6;
+  const p = Math.min(atEdge ? Math.round(S.T) - 1 : Math.floor(S.T), n - 1);
+  $('phase').innerHTML = `Stage ${p + 1}/${n}: <b>${MODES[S.mode][Math.max(p, 0)]}</b>`;
+  drawTop(st); drawSection(st);
+  if (cache.chart) drawChart();
+}
+
+defaults(); readColors(); syncInputs(); wire();
+cache.bounds = computeBounds(); heavy(); render(); updateReadouts(); drawChart();
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => render());
+})();
+</script>
+</body></html>

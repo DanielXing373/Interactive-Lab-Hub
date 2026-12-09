@@ -53,7 +53,7 @@ to cite in the research section.
 
 ## 3. Mechanism iterations (Nov 15–24)
 
-Details and dimensions: [README.md](README.md), CAD: [cad/bwave_parts.scad](cad/bwave_parts.scad),
+Details and dimensions: [BUILD_NOTES.md](BUILD_NOTES.md), CAD: [cad/bwave_parts.scad](cad/bwave_parts.scad),
 measurement photos: [measurements/](measurements/).
 
 - Nov 15: first test prints. The narrowest version still felt wide; worry that cards could fall
