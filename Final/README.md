@@ -4,7 +4,7 @@
 
 A Raspberry Pi performs a classic card trick. A visitor makes two choices with a joystick. The machine then reveals that it knew the answer all along.
 
-[Watch a full round of the show on Google Drive](https://drive.google.com/file/d/15TLmNooMQbXpkCF62rWqxGQV9VnrEFQ8/view)
+**[▶ Watch a full round of the show (video)](https://drive.google.com/file/d/15TLmNooMQbXpkCF62rWqxGQV9VnrEFQ8/view)**
 
 <img src="imgs/showcase.jpg" alt="The machine at the showcase. Four cards on yellow printed arms stand on a tilted laptop stand. The cards are fanned and the corner of the Queen of Hearts shows. In front, a cardboard box holds the Raspberry Pi, the Servo pHAT, the joystick and the printed instruction sheet. A small speaker sits beside the box" width="560">
 
@@ -20,7 +20,7 @@ A Raspberry Pi performs a classic card trick. A visitor makes two choices with a
 6. [Software](#6-software)
 7. [Interaction design](#7-interaction-design)
 8. [User testing](#8-user-testing)
-9. [Final result](#9-final-result)
+9. [Final result (with video link)](#9-final-result)
 10. [How to rebuild and run it](#10-how-to-rebuild-and-run-it)
 11. [Reflection](#11-reflection)
 12. [Team and tools](#12-team-and-tools)
@@ -99,7 +99,7 @@ The choices always end on hearts or diamonds. The four paths are below.
 | Black ("imagine we remove the black queens") | Remove hearts | Diamonds |
 | Black | Remove diamonds | Hearts |
 
-Black never ends on a black queen. The voice treats black as "remove the black queens". The visitor still feels they made a free choice. The second choice is worded to fit the path.
+Black never ends on a black queen. The voice treats black as "remove the black queens", so the visitor still feels the choice was free.
 
 ## 3. Exploring the idea
 
@@ -123,9 +123,7 @@ A hand does the trick easily, so the first ideas copied what a hand does.
 
 ### Angle and collision simulator
 
-Before printing, I checked the design in a browser simulator. It uses the measured servo sizes. It draws the four arms and cards from the front, plays every stage of the show, and flags any collision. It also measures how much of each corner of the gimmick card shows in reveal 1. One corner must show and the other must stay hidden.
-
-The simulator also compared three reveal modes. These were three reveals, two reveals while the cards overlap, and two reveals after the cards spread. It also showed that the 3.5° gap between cards in reveal 1 is only about 5 servo steps, so each step matters.
+Before printing, I checked the design in a browser simulator built from the measured servo sizes. It plays every stage of the show, flags any collision, and measures how much of each corner of the gimmick card shows in reveal 1. It also compared three reveals with the two-reveal fall-back.
 
 <img src="imgs/sim_overview.png" alt="Simulator page. Controls on the left for reveal mode, arm length, layer pitch and angles. Front view of the four cards fanned for reveal 1, a section view, a viewing angle chart, and readouts for corner visibility, collisions and servo resolution" width="760">
 
@@ -135,7 +133,7 @@ The simulator also compared three reveal modes. These were three reveals, two re
 
 *Reveal 2 and reveal 3 in the simulator.*
 
-The simulator is in [sim/simulator.html](sim/simulator.html). Open it in a browser. It shows the design as of Nov 19, with a 15 mm layer pitch. The real machine later moved to 18 mm, and the final angles were tuned on the hardware.
+The simulator is in [sim/simulator.html](sim/simulator.html). It shows the design as of Nov 19. The final angles were tuned on the hardware.
 
 ## 4. Mechanism
 
@@ -154,7 +152,7 @@ The four swing servos sit in one printed bracket. Each arm has a column, so the 
 
 *CAD render, cards spread for reveal 3.*
 
-The CAD source is [cad/bwave_parts.scad](cad/bwave_parts.scad) (OpenSCAD). Dimensions, print settings and measurement photos are in [BUILD_NOTES.md](BUILD_NOTES.md) and [measurements/](measurements/).
+The CAD source is [cad/bwave_parts.scad](cad/bwave_parts.scad) (OpenSCAD). Dimensions and print settings are in [BUILD_NOTES.md](BUILD_NOTES.md).
 
 ### Iterations
 
@@ -173,16 +171,14 @@ The CAD source is [cad/bwave_parts.scad](cad/bwave_parts.scad) (OpenSCAD). Dimen
 
 ## 5. Electronics
 
-```mermaid
-flowchart LR
-    J["Qwiic Joystick"] -->|I2C| PI["Raspberry Pi 5"]
-    PI -->|I2C| H["Servo pHAT (PCA9685)"]
-    H --> SW["4 swing servos (MS24-F)"]
-    H --> FL["4 flip servos (MG90S)"]
-    PI -->|USB| SP["USB speaker"]
-```
+| Part | Connects to |
+|---|---|
+| Servo pHAT | Sits on the Pi's 40-pin header. Talks to the Pi over I2C |
+| 8 servos | Servo headers on the pHAT (table below) |
+| Joystick | Qwiic port on the pHAT (I2C) |
+| USB speaker | USB port on the Pi |
 
-The joystick plugs into the Qwiic port on the Servo pHAT. The Pi and the Servo pHAT have separate power supplies, so the servos never draw current from the Pi. The servo plugs are too wide to sit side by side, so every third header is left empty.
+The Pi and the Servo pHAT have separate power supplies, so the servos never draw current from the Pi. The servo plugs are too wide to sit side by side, so every third header is left empty.
 
 | Arm | Card | Swing servo channel | Flip servo channel |
 |---|---|---|---|
@@ -205,51 +201,37 @@ All code is in [code/](code/). It is Python on the Pi.
 
 | File | What it does |
 |---|---|
-| [rig.py](code/rig.py) | Shared servo helpers. Channel table, pulse limits, slow moves, one servo at a time |
-| [home.py](code/home.py), [selftest.py](code/selftest.py), [flip_test.py](code/flip_test.py) | First tests. Move each servo home, test each one, test the flip servos |
-| [calibrate.py](code/calibrate.py) | Tune one servo by hand and save a pose |
-| [poses.py](code/poses.py) | Every stage of the show for both endings. Step through, tune, save to `calibration.json` |
-| [calibration.json](code/calibration.json) | Saved poses in microseconds |
-| [joystick_test.py](code/joystick_test.py), [stick.py](code/stick.py) | Joystick test, and turning raw readings into single pushes |
-| [choice_test.py](code/choice_test.py) | The two choices driving the real cards, no sound |
-| [lines.py](code/lines.py) | Everything the voice says |
-| [render_sounds.py](code/render_sounds.py), [sound.py](code/sound.py) | Make the voice files with Piper, and play them |
 | [show_test.py](code/show_test.py) | The full show |
+| [rig.py](code/rig.py) | Servo helpers. Channel table, pulse limits, slow moves |
+| [poses.py](code/poses.py), [calibrate.py](code/calibrate.py) | Tune every stage of the show and save it to [calibration.json](code/calibration.json) |
+| [stick.py](code/stick.py) | Turns joystick readings into single pushes |
+| [lines.py](code/lines.py), [render_sounds.py](code/render_sounds.py), [sound.py](code/sound.py) | The script, making the voice files with Piper, and playing them |
 | [bwave.service](code/bwave.service) | Starts the show when the Pi boots |
+| [home.py](code/home.py), [selftest.py](code/selftest.py), [flip_test.py](code/flip_test.py), [joystick_test.py](code/joystick_test.py), [choice_test.py](code/choice_test.py) | Bench tests used during the build |
 
 ### Show flow
 
-```mermaid
-flowchart TD
-    W["Waiting at home"] -->|"stick down or press"| A["Welcome, choice 1"]
-    A --> B["Choice 2"]
-    B --> S["Choice said back, cards fan out (reveal 1)"]
-    S --> R2["Gimmick card swings out and flips (reveal 2)"]
-    R2 --> R3["Other cards spread and flip (reveal 3)"]
-    R3 --> T["Thanks. Cards stay out 5 s"]
-    T --> W
-    A -.->|"no answer 3 times"| W
-    B -.->|"no answer 3 times"| W
-    A -.->|"hold press 3 s"| W
-    B -.->|"hold press 3 s"| W
-    R3 -.->|"hold press 3 s"| W
-```
+1. The machine waits at home.
+2. A visitor pushes the stick down or presses it. The welcome and choice 1 play.
+3. Choice 2 plays.
+4. The machine says the choice back, and the cards fan out (reveal 1).
+5. The gimmick card swings out and flips (reveal 2).
+6. The other cards spread and flip (reveal 3).
+7. Thanks. The cards stay out for 5 s, then go home.
 
-During a question, pushing up plays the question again. After 15 s with no answer, a shorter hint plays. After three tries with no answer, the machine says goodbye and goes home. Holding the stick pressed for 3 s at any time resets the round.
+During a question, up plays it again. After 15 s with no answer a shorter hint plays, and after three silent tries the machine says goodbye and goes home. Holding the stick pressed for 3 s resets the round at any time.
 
 ### Problems solved in software
 
 - The home position was not exact. Gear play meant a servo stopped in a slightly different place depending on the direction it came from. Then card 3 could peek out from behind cards 1 and 2. Now every swing ends moving the same way. If it has to come down, it goes 25 µs past the target first.
 - Reveal 2 could show the secret. The gimmick card has to swing out and flip in one move. When the flip started late, the wrong corner showed for a moment. My fix was to move the card that was in the way. I first moved two arms aside. That looked too deliberate, and a big move draws attention to the secret. The final version moves only arm 3 aside by 20°, and the flip starts at 40 % of the swing.
 - The first angles for reveal 3 were guesses and the cards hit each other. The final angles come from a collision model built from the CAD sizes. The blank cards spread and flip one by one, front to back. There is a gap between them and the red card. Arm 3 stays near home because it hits the stand at +12° and −8°.
-- The cards go home in reverse order, back card first, so the gimmick card hides sooner. Moving all four at once was considered and rejected because of power and risk.
+- The cards go home in reverse order, back card first, so the gimmick card hides sooner.
 - At first the stick counted a push at half its travel, and pushes happened by accident. The threshold is now about 80 % of the travel. A push counts once. The stick has to come back to the middle before the next push.
 
 ### Voice
 
-The voice is Piper text to speech, as in Lab 3. It runs at a slower speed (1.3) for a noisy room. A short beep (440 Hz) confirms every accepted push.
-
-I wrote the script over several rounds. Some choices behind it are below.
+The voice is Piper text to speech, as in Lab 3, slowed down for a noisy room. A short beep confirms every accepted push. The script went through several rounds.
 
 - "Choose **any** colour you like" makes the choice feel free.
 - The machine says each choice back ("You have chosen red."). This links one choice to the next.
@@ -272,7 +254,7 @@ The joystick is the only input. I had used it in Lab 4 and Lab 6. A push works t
 
 The night before the presentation, the Pi, the speaker and the joystick lay loose beside the stand. The joystick had no support. Pushing it sideways moved the whole board. There was no time left to 3D print a holder. I had no hot glue, tape or cutter. I had ordinary glue and a small box.
 
-So the Pi and the joystick went into the box. A printed sheet (18 × 14 cm) sits on the bottom of the box. It shows the title, the four suit names and the controls. The speaker sits in the top right corner. The sheet is in [print/box_sheet.pdf](print/box_sheet.pdf).
+So the Pi and the joystick went into the box, with the joystick glued to the bottom. A printed sheet (18 × 14 cm) sits on the bottom of the box. It shows the title, the four suit names and the controls. The speaker sits in the top right corner. The sheet is in [print/box_sheet.pdf](print/box_sheet.pdf).
 
 The sheet went through four main versions in one evening.
 
@@ -298,9 +280,6 @@ Reset was something only I needed. It moved to a footnote. The free space at the
 
 *Version 4, used on Dec 7 and Dec 8. Suits in a 2 × 2 grid with red and black alternating. Inner outlines removed.*
 
-The joystick is glued to the bottom of the box.
-
-The photo at the top of this page and the one in [section 4](#4-mechanism) show the box with the final sheet.
 
 ## 8. User testing
 
@@ -313,18 +292,12 @@ The photo at the top of this page and the one in [section 4](#4-mechanism) show 
 
 ### Round 0. Bench tests by me (Nov 29 to Dec 6)
 
-| What I tested | What I found | What changed |
-|---|---|---|
-| Poses for every stage | Home was not exact. Card 3 peeked out | One-way approach to home |
-| Reveal 2 | A corner showed too early | Arm 3 moves aside by 20°, flip starts at 40 % |
-| Reveal 3 | Cards hit each other and the stand | Angles from a collision model |
-| Joystick | Pushes happened by accident | Threshold raised to about 80 % of the travel |
-| Two choices with real cards | All four paths ended on the right card | Nothing |
-| Voice on the USB speaker | Clear, no clipping. Pauses felt long | Pause 0.35 s to 0.25 s. Lower beep |
+- All four choice paths ended on the right card.
+- I found four problems. Home was not exact, a corner showed too early in reveal 2, cards collided in reveal 3, and the joystick triggered by accident. [Section 6](#6-software) explains the fixes.
 
 ### Early tries with other people (before Dec 7)
 
-People who tried the machine during the build gave suggestions on the reveal angles, the motion speed and the opening of the show. These fed into the angle, speed and script changes described in [section 6](#6-software).
+People who tried the machine during the build gave suggestions on the reveal angles, the motion speed and the opening of the show. I used them when tuning.
 
 ### Round 1. Class presentation (Dec 7)
 
@@ -347,7 +320,7 @@ The three changes were in place. Visitors could start by sliding or pressing, an
 
 ## 9. Final result
 
-[Video of a full round on Google Drive](https://drive.google.com/file/d/15TLmNooMQbXpkCF62rWqxGQV9VnrEFQ8/view). It runs from the start through the two choices and the three reveals.
+**[▶ Watch a full round of the show (video)](https://drive.google.com/file/d/15TLmNooMQbXpkCF62rWqxGQV9VnrEFQ8/view)**
 
 The finished machine runs on its own. A visitor walks up, pushes the stick down or presses it, answers two questions, and watches three reveals. The cards then go home and the machine waits for the next visitor.
 
@@ -413,8 +386,6 @@ AI tools were used for parts of the project.
 - The angle and collision simulator was made by AI.
 - The box sheet was made by AI.
 - The printed CAD models were modified by AI from my drawings.
-- The Python code was written together with AI. I set the goals, tested every change on the hardware and decided the numbers and behaviour.
+- The Python code was written together with AI.
 - This write-up was drafted together with AI from my notes and our build history. I checked and edited it.
 - The two reflection answers are my own words. AI only reordered them and translated them from Chinese to English.
-
-Working notes kept during the build are in [DOC_NOTES.md](DOC_NOTES.md).
