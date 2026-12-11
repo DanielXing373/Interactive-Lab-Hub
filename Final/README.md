@@ -22,8 +22,7 @@ A Raspberry Pi performs a classic card trick. A visitor makes two choices with a
 8. [User testing](#8-user-testing)
 9. [Final result (with video link)](#9-final-result)
 10. [How to rebuild and run it](#10-how-to-rebuild-and-run-it)
-11. [Reflection](#11-reflection)
-12. [Team and tools](#12-team-and-tools)
+11. [Team and tools](#12-team-and-tools)
 
 ## 1. Project plan
 
@@ -367,25 +366,15 @@ sudo systemctl enable --now bwave
 
 Stop the show with `sudo systemctl stop bwave` before running `poses.py` again. Otherwise two programs drive the servos at once. See the logs with `journalctl -u bwave -f`.
 
-## 11. Reflection
 
-### What have you learned or wish you knew at the start of the project?
+## 11. Team and tools
 
-At the start of this project, I spent a lot of time on trial and error. This included what design effect the final machine should have. One choice was to compromise with two reveals. The other was to go straight for three reveals. Under each path there were many more branches to try. Because I was a one-person team, I could only test the physical side in my head or in a web simulation. If I had known the final design at the start, and which designs would not work, I could have saved a lot of time. I could have used that time to polish the later parts, such as the interactions, the speeds and the angles, and make them more perfect.
-
-### If you had $1000 to distribute to your team members, how would you distribute it? Why?
-
-Because I was a one-person team, I would rather split the money across three parts of the project. These are research and design, development, and testing. I would give $500 to research and design, $300 to development, and $200 to testing. In development, I reused a lot from earlier in the course. This included the voice model, what I knew about motors and the joystick, the pHAT connection, and the basic knowledge of how to use the Raspberry Pi. So I did not run into many problems there. Research and design, as I said above, was full of trial and error with no tangible output. I tried many ways before I settled on this design. The visible output is only the result of development and testing. But research and design took the most time in this project, and its hidden result is the most important. Testing also found quite a few problems. Since I know this trick pretty well from a human's point of view, the speed, the order of the card swings and the angles of the flips already had answers. So testing focused more on the joystick interaction and on what the mechanical arms showed. So it deserves $200.
-
-## 12. Team and tools
-
-This was a solo project. Daniel Xing did the concept, the sketches, the printing, the building and all the testing.
+This was a solo project. Daniel Xing did the concept, the sketches, the printing, and the building.
 
 AI tools were used for parts of the project.
 
-- The angle and collision simulator was made by AI.
+- The code for angle and collision simulator was made by AI.
 - The box sheet was made by AI.
 - The printed CAD models were modified by AI from my drawings.
 - The Python code was written together with AI.
-- This write-up was drafted together with AI from my notes and our build history. I checked and edited it.
-- The two reflection answers are my own words. AI only reordered them and translated them from Chinese to English.
+- This write-up was drafted together with AI from my notes and our build history. 
